@@ -24,7 +24,7 @@ const ACCOUNT_IDS = ['Shyam', 'Penguin']
 const SHYAM_PASSWORD = process.env.SHYAM_PASSWORD || (process.env.NODE_ENV === 'production' ? '' : 'shyam123')
 const PENGUIN_PASSWORD = process.env.PENGUIN_PASSWORD || (process.env.NODE_ENV === 'production' ? '' : 'penguin123')
 if (!SHYAM_PASSWORD || !PENGUIN_PASSWORD) {
-  throw new Error('Set SHYAM_PASSWORD and PENGUIN_PASSWORD in production before starting TogetherTunes.')
+  throw new Error('Set SHYAM_PASSWORD and PENGUIN_PASSWORD in production before starting PengiVibes.')
 }
 
 const sessionSecret = crypto
@@ -43,6 +43,7 @@ const isAllowedOrigin = origin => {
 const db = new LocalDatabase(DB_PATH)
 const drive = new DriveMusicClient()
 const envPasswords = { Shyam: SHYAM_PASSWORD, Penguin: PENGUIN_PASSWORD }
+let usersDriveSynced = false
 const usersSockets = new Map() // userId -> Set<WebSocket>
 const authFailIp = new Map()
 const authFailAcct = new Map()
@@ -246,6 +247,101 @@ function buildBootstrap(userId) {
   }
 }
 
+function ensureHashedPassword(userId) {
+  const u = db.state.users[userId]
+  if (!u.passwordHash && envPasswords[userId]) {
+    u.passwordHash = hashPassword(envPasswords[userId])
+    u.passwordChangedAt = u.passwordChangedAt || Date.now()
+    u.updatedAt = Date.now()
+    return true
+  }
+  return false
+}
+
+function serializeUsersForDrive() {
+  const users = {}
+  for (const id of ACCOUNT_IDS) {
+    ensureHashedPassword(id)
+    const u = db.state.users[id]
+    users[id] = {
+      id,
+      displayName: u.displayName || id,
+      avatarStyle: ['violet', 'rose', 'indigo', 'emerald'].includes(u.avatarStyle) ? u.avatarStyle : (id === 'Shyam' ? 'violet' : 'rose'),
+      bio: u.bio || '',
+      passwordHash: u.passwordHash,
+      passwordChangedAt: Number(u.passwordChangedAt) || 0,
+      lastSeenAt: Number(u.lastSeenAt) || 0,
+      updatedAt: Number(u.updatedAt) || Date.now(),
+    }
+  }
+  return {
+    version: 1,
+    updatedAt: Date.now(),
+    users,
+  }
+}
+
+async function persistUsersToDrive() {
+  if (!drive.isEnabled()) return { saved: false, reason: 'drive_disabled' }
+  await drive.saveUsersFile(serializeUsersForDrive())
+  usersDriveSynced = true
+  return { saved: true }
+}
+
+async function syncUsersWithDrive({ pushIfMissing = true } = {}) {
+  if (!drive.isEnabled()) return { synced: false, reason: 'drive_disabled' }
+  const loaded = await drive.loadUsersFile()
+  let needsPush = false
+  let changedLocal = false
+
+  if (loaded.exists && loaded.data?.users && typeof loaded.data.users === 'object') {
+    for (const id of ACCOUNT_IDS) {
+      const remote = loaded.data.users[id]
+      const local = db.state.users[id]
+      if (!remote || typeof remote !== 'object') {
+        needsPush = true
+        continue
+      }
+      const remoteHasHash = typeof remote.passwordHash === 'string' && remote.passwordHash.includes(':')
+      const remoteUpdatedAt = Number(remote.updatedAt) || 0
+      const localUpdatedAt = Number(local.updatedAt) || 0
+
+      if ((remoteHasHash && !local.passwordHash) || remoteUpdatedAt >= localUpdatedAt) {
+        if (typeof remote.displayName === 'string' && remote.displayName.trim()) local.displayName = remote.displayName.trim().slice(0, 28)
+        if (['violet', 'rose', 'indigo', 'emerald'].includes(remote.avatarStyle)) local.avatarStyle = remote.avatarStyle
+        if (typeof remote.bio === 'string') local.bio = remote.bio.trim().slice(0, 100)
+        if (remoteHasHash) {
+          local.passwordHash = remote.passwordHash
+          local.passwordChangedAt = Number(remote.passwordChangedAt) || 0
+        }
+        local.lastSeenAt = Math.max(Number(local.lastSeenAt) || 0, Number(remote.lastSeenAt) || 0)
+        local.updatedAt = Math.max(localUpdatedAt, remoteUpdatedAt)
+        changedLocal = true
+      } else if (local.passwordHash && localUpdatedAt > remoteUpdatedAt) {
+        needsPush = true
+      }
+      if (!local.passwordHash) {
+        ensureHashedPassword(id)
+        needsPush = true
+        changedLocal = true
+      }
+    }
+  } else {
+    for (const id of ACCOUNT_IDS) {
+      if (ensureHashedPassword(id)) changedLocal = true
+    }
+    needsPush = true
+  }
+
+  if (changedLocal) db.saveSync()
+  if (pushIfMissing && needsPush) {
+    await persistUsersToDrive()
+    return { synced: true, action: loaded.exists ? 'updated' : 'seeded' }
+  }
+  usersDriveSynced = true
+  return { synced: true, action: 'loaded' }
+}
+
 async function syncLibrary() {
   if (drive.isEnabled()) {
     const driveSongs = await drive.listSongs()
@@ -425,8 +521,9 @@ const server = http.createServer(async (req, res) => {
   if (req.method === 'GET' && (pathname === '/' || pathname === '/healthz')) {
     sendJson(res, 200, {
       ok: true,
-      app: 'TogetherTunes',
+      app: 'PengiVibes',
       driveEnabled: drive.isEnabled(),
+      usersDriveSynced,
       songsCount: db.state.songs.length,
     })
     return
@@ -527,9 +624,10 @@ const server = http.createServer(async (req, res) => {
 
     if (req.method === 'POST' && pathname === '/api/drive/sync') {
       try {
+        const usersSync = await syncUsersWithDrive().catch(err => ({ synced: false, error: err.message }))
         const result = await syncLibrary()
         broadcastSongs()
-        sendJson(res, 200, { ok: true, ...result, songs: db.state.songs.map(s => decorateSongForUser(s, userId)) })
+        sendJson(res, 200, { ok: true, ...result, usersSync, songs: db.state.songs.map(s => decorateSongForUser(s, userId)) })
       } catch (err) {
         sendJson(res, 502, { error: err.message || 'Drive sync failed' })
       }
@@ -622,6 +720,7 @@ const server = http.createServer(async (req, res) => {
     if (req.method === 'POST' && pathname === '/api/profile') {
       const body = JSON.parse((await readBody(req)).toString('utf8') || '{}')
       const u = db.state.users[userId]
+      const prev = { ...u }
       if (typeof body.displayName === 'string' && body.displayName.trim()) {
         u.displayName = body.displayName.trim().slice(0, 28)
       }
@@ -638,10 +737,23 @@ const server = http.createServer(async (req, res) => {
         u.passwordChangedAt = Date.now()
       }
       u.updatedAt = Date.now()
-      db.scheduleSave()
+      let usersSavedToDrive = false
+      if (drive.isEnabled()) {
+        try {
+          await persistUsersToDrive()
+          usersSavedToDrive = true
+        } catch (err) {
+          console.warn('Could not persist users.json to Google Drive:', err.message)
+          if (body.newPassword) {
+            db.state.users[userId] = prev
+            sendJson(res, 502, { error: 'Password could not be saved to Google Drive. Please try again.' }); return
+          }
+        }
+      }
+      db.saveSync()
       broadcastAll({ type: 'users_updated', users: db.publicUsers() })
       const newToken = body.newPassword ? createSessionToken(userId) : undefined
-      sendJson(res, 200, { ok: true, users: db.publicUsers(), ...(newToken ? { token: newToken } : {}) })
+      sendJson(res, 200, { ok: true, users: db.publicUsers(), usersSavedToDrive, ...(newToken ? { token: newToken } : {}) })
       return
     }
 
@@ -903,8 +1015,11 @@ server.on('close', () => {
   clearInterval(pingInterval)
 })
 
+await syncUsersWithDrive().then(r => {
+  if (r.synced) console.log(`Users synced with Google Drive users.json (${r.action})`)
+}).catch(err => console.warn('Initial users.json sync warning:', err.message))
 await syncLibrary().catch(err => console.warn('Initial library sync warning:', err.message))
 
 server.listen(PORT, '0.0.0.0', () => {
-  console.log(`TogetherTunes server listening on http://0.0.0.0:${PORT} (drive=${drive.isEnabled() ? 'enabled' : 'sample-mode'}, songs=${db.state.songs.length})`)
+  console.log(`PengiVibes server listening on http://0.0.0.0:${PORT} (drive=${drive.isEnabled() ? 'enabled' : 'sample-mode'}, usersDriveSynced=${usersDriveSynced}, songs=${db.state.songs.length})`)
 })

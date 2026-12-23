@@ -45,10 +45,16 @@ export class DriveMusicClient {
     this.clientSecret = config.clientSecret || process.env.GOOGLE_DRIVE_CLIENT_SECRET || ''
     this.refreshToken = config.refreshToken || process.env.GOOGLE_DRIVE_REFRESH_TOKEN || ''
     this.configuredFolderId = config.folderId || process.env.GOOGLE_DRIVE_MUSIC_FOLDER_ID || ''
+    this.appFolderName = config.appFolderName || process.env.GOOGLE_DRIVE_APP_FOLDER || 'PengiVibes'
     this.accessToken = ''
     this.accessTokenExpiresAt = 0
+    this.appFolderId = ''
+    this.appFolderPromise = null
     this.folderId = this.configuredFolderId || ''
     this.folderPromise = null
+    this.usersFileId = ''
+    this.usersFilePromise = null
+    this.usersWriteChain = Promise.resolve()
   }
 
   isEnabled() {
@@ -120,17 +126,138 @@ export class DriveMusicClient {
     return data.id
   }
 
+  async findFile(name, parentId) {
+    const esc = v => String(v).replace(/\\/g, '\\\\').replace(/'/g, "\\'")
+    const clauses = [`name = '${esc(name)}'`, `mimeType != 'application/vnd.google-apps.folder'`, 'trashed = false']
+    if (parentId) clauses.push(`'${esc(parentId)}' in parents`)
+    const q = encodeURIComponent(clauses.join(' and '))
+    const res = await this.driveFetch(`${DRIVE_API}/files?q=${q}&fields=files(id,name)&orderBy=createdTime%20asc&pageSize=5`)
+    if (!res.ok) throw new Error(`Drive file search failed (${res.status})`)
+    const data = await res.json()
+    return data.files?.[0]?.id || ''
+  }
+
+  async ensureAppFolder() {
+    if (this.appFolderId) return this.appFolderId
+    if (!this.appFolderPromise) {
+      this.appFolderPromise = (async () => {
+        const root = await this.findFolder(this.appFolderName, '') || await this.createFolder(this.appFolderName, '')
+        this.appFolderId = root
+        return root
+      })().finally(() => { this.appFolderPromise = null })
+    }
+    return this.appFolderPromise
+  }
+
+  async ensureUsersFolder() {
+    if (this.configuredFolderId) return this.configuredFolderId
+    return this.ensureAppFolder()
+  }
+
   async ensureMusicFolder() {
     if (this.folderId) return this.folderId
     if (!this.folderPromise) {
       this.folderPromise = (async () => {
-        const root = await this.findFolder('TogetherTunes', '') || await this.createFolder('TogetherTunes', '')
+        const root = await this.ensureAppFolder()
         const music = await this.findFolder('Music', root) || await this.createFolder('Music', root)
         this.folderId = music
         return music
       })().finally(() => { this.folderPromise = null })
     }
     return this.folderPromise
+  }
+
+  async ensureUsersFileId() {
+    if (this.usersFileId) return this.usersFileId
+    if (!this.usersFilePromise) {
+      this.usersFilePromise = (async () => {
+        const parentId = await this.ensureUsersFolder()
+        const id = await this.findFile('users.json', parentId)
+        if (id) this.usersFileId = id
+        return id
+      })().finally(() => { this.usersFilePromise = null })
+    }
+    return this.usersFilePromise
+  }
+
+  async loadUsersFile() {
+    if (!this.isEnabled()) return { exists: false, fileId: '', data: null }
+    const fileId = await this.ensureUsersFileId()
+    if (!fileId) return { exists: false, fileId: '', data: null }
+    const res = await this.driveFetch(`${DRIVE_API}/files/${encodeURIComponent(sanitizeDriveId(fileId))}?alt=media`)
+    if (res.status === 404) {
+      this.usersFileId = ''
+      return { exists: false, fileId: '', data: null }
+    }
+    if (!res.ok) throw new Error(`Drive users.json read failed (${res.status})`)
+    const text = await res.text()
+    try {
+      const data = JSON.parse(text)
+      return { exists: true, fileId, data }
+    } catch {
+      throw new Error('Drive users.json contains invalid JSON')
+    }
+  }
+
+  async createJsonFile(name, parentId, payload) {
+    const boundary = `pv-${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`
+    const metadata = JSON.stringify({ name, mimeType: 'application/json', ...(parentId ? { parents: [parentId] } : {}) })
+    const content = JSON.stringify(payload, null, 2)
+    const body = Buffer.from(
+      `--${boundary}\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n${metadata}\r\n--${boundary}\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n${content}\r\n--${boundary}--`,
+      'utf8',
+    )
+    const res = await this.driveFetch(`${DRIVE_UPLOAD}/files?uploadType=multipart&fields=id`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': `multipart/related; boundary=${boundary}`,
+        'Content-Length': String(body.length),
+      },
+      body,
+    })
+    if (!res.ok) throw new Error(`Drive ${name} create failed (${res.status})`)
+    const data = await res.json()
+    return data.id
+  }
+
+  async updateJsonFile(fileId, payload) {
+    const body = Buffer.from(JSON.stringify(payload, null, 2), 'utf8')
+    const res = await this.driveFetch(`${DRIVE_UPLOAD}/files/${encodeURIComponent(sanitizeDriveId(fileId))}?uploadType=media`, {
+      method: 'PATCH',
+      headers: {
+        'Content-Type': 'application/json; charset=UTF-8',
+        'Content-Length': String(body.length),
+      },
+      body,
+    })
+    if (res.status === 404) return false
+    if (!res.ok) throw new Error(`Drive JSON update failed (${res.status})`)
+    return true
+  }
+
+  saveUsersFile(payload) {
+    if (!this.isEnabled()) return Promise.resolve('')
+    const run = async () => {
+      let fileId = await this.ensureUsersFileId()
+      if (fileId) {
+        const ok = await this.updateJsonFile(fileId, payload)
+        if (ok) return fileId
+        this.usersFileId = ''
+      }
+      const parentId = await this.ensureUsersFolder()
+      const existing = await this.findFile('users.json', parentId)
+      if (existing) {
+        this.usersFileId = existing
+        const ok = await this.updateJsonFile(existing, payload)
+        if (ok) return existing
+      }
+      fileId = await this.createJsonFile('users.json', parentId, payload)
+      this.usersFileId = fileId
+      return fileId
+    }
+    const next = this.usersWriteChain.then(run, run)
+    this.usersWriteChain = next.catch(() => {})
+    return next
   }
 
   async listSongs() {
