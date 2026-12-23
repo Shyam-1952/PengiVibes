@@ -1,0 +1,95 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>PengiVibes — Privacy Policy</title>
+    <link rel="icon" type="image/svg+xml" href="./favicon.svg" />
+    <style>
+      body {
+        font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+        background: #07060d;
+        color: #f5f3ff;
+        margin: 0;
+        padding: 48px 20px;
+        line-height: 1.65;
+      }
+      main {
+        max-width: 680px;
+        margin: 0 auto;
+        background: rgba(20, 17, 32, 0.92);
+        border: 1px solid rgba(255, 255, 255, 0.08);
+        border-radius: 24px;
+        padding: 36px;
+        box-shadow: 0 24px 64px rgba(0, 0, 0, 0.45);
+      }
+      .brand {
+        display: flex;
+        align-items: center;
+        gap: 14px;
+        margin-bottom: 18px;
+      }
+      .brand img {
+        width: 44px;
+        height: 44px;
+        border-radius: 12px;
+      }
+      h1 {
+        margin: 0;
+        font-size: 24px;
+      }
+      h2 {
+        font-size: 16px;
+        margin-top: 26px;
+        color: #f472b6;
+      }
+      p, li {
+        color: #cbd5e1;
+        font-size: 14px;
+      }
+      code {
+        background: rgba(255, 255, 255, 0.07);
+        padding: 2px 6px;
+        border-radius: 6px;
+        font-size: 13px;
+      }
+      a {
+        color: #f472b6;
+      }
+    </style>
+  </head>
+  <body>
+    <main>
+      <div class="brand">
+        <img src="./favicon.svg" alt="PengiVibes" />
+        <h1>PengiVibes Privacy Policy</h1>
+      </div>
+      <p>
+        PengiVibes is a private, two-user synchronized music listening room built exclusively
+        for Shyam and Penguin. It is not offered to the public, has no ads, has no public
+        registration, and does not sell or share personal data with third parties.
+      </p>
+
+      <h2>Authentication &amp; Private Access</h2>
+      <ul>
+        <li>Only the two authorized accounts (Shyam and Penguin) can sign in.</li>
+        <li>Passwords are stored as salted <code>scrypt</code> hashes, and sessions use signed HMAC-SHA256 tokens.</li>
+        <li>Private messages, playlists, favorites, and playback state are never exposed publicly.</li>
+      </ul>
+
+      <h2>Google Drive Music Integration</h2>
+      <ul>
+        <li>When connected by the owner, PengiVibes uses the Google Drive API solely to read, stream, and upload audio files inside the configured private music folder.</li>
+        <li>All Google OAuth credentials stay strictly on the backend server and are never exposed to browsers.</li>
+        <li>Audio files remain private in Google Drive and are streamed through short-lived, scoped tokens only to authenticated room members.</li>
+        <li>You can revoke Google Drive access or delete stored audio files at any time from your Google Account settings or Google Drive.</li>
+      </ul>
+
+      <h2>Contact</h2>
+      <p>
+        For questions about your private PengiVibes instance, return to
+        <a href="./">PengiVibes</a>.
+      </p>
+    </main>
+  </body>
+</html>
