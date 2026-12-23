@@ -1,0 +1,46 @@
+[
+  {
+    "id": "smp_midnight_velvet",
+    "fileName": "midnight-velvet.wav",
+    "title": "Midnight Velvet",
+    "artist": "TogetherTunes Originals",
+    "album": "Late Night Letters",
+    "category": "Romantic",
+    "accentFrom": "#7c3aed",
+    "accentTo": "#ec4899",
+    "durationSec": 18
+  },
+  {
+    "id": "smp_stargazing",
+    "fileName": "stargazing-with-you.wav",
+    "title": "Stargazing With You",
+    "artist": "TogetherTunes Originals",
+    "album": "Quiet Skies",
+    "category": "Late Night",
+    "accentFrom": "#4f46e5",
+    "accentTo": "#d946ef",
+    "durationSec": 18
+  },
+  {
+    "id": "smp_pink_dusk",
+    "fileName": "pink-dusk.wav",
+    "title": "Pink Dusk",
+    "artist": "TogetherTunes Originals",
+    "album": "Our Horizon",
+    "category": "Chill",
+    "accentFrom": "#be185d",
+    "accentTo": "#8b5cf6",
+    "durationSec": 18
+  },
+  {
+    "id": "smp_warm_rain",
+    "fileName": "warm-rain.wav",
+    "title": "Warm Rain & Coffee",
+    "artist": "TogetherTunes Originals",
+    "album": "Sunday Mornings",
+    "category": "Acoustic",
+    "accentFrom": "#6366f1",
+    "accentTo": "#f43f5e",
+    "durationSec": 18
+  }
+]
