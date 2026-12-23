@@ -267,7 +267,7 @@ export default function App() {
           <Music2 className="text-white" size={20} />
         </div>
         <div>
-          <h1 className="font-serif text-lg font-semibold leading-none text-white">TogetherTunes</h1>
+          <h1 className="font-serif text-lg font-semibold leading-none text-white">PengiVibes</h1>
           <p className="text-[10px] text-pink-300/80 mt-0.5">Shyam &amp; Penguin</p>
         </div>
       </div>

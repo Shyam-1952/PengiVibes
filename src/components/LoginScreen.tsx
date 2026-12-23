@@ -50,7 +50,7 @@ export function LoginScreen({
             <Music2 className="text-white" size={30} />
           </div>
           <h1 className="font-serif text-3xl sm:text-4xl font-semibold tracking-tight bg-gradient-to-r from-white via-pink-100 to-violet-200 bg-clip-text text-transparent">
-            TogetherTunes
+            PengiVibes
           </h1>
           <p className="mt-2 text-sm text-zinc-400 flex items-center gap-1.5">
             <Sparkles size={13} className="text-pink-400" />
