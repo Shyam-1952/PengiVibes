@@ -327,39 +327,94 @@ export class DriveMusicClient {
 
   async listSongs() {
     if (!this.isEnabled()) return []
-    const folderId = await this.ensureMusicFolder()
+    const rootFolderId = await this.ensureMusicFolder()
     const esc = v => String(v).replace(/\\/g, '\\\\').replace(/'/g, "\\'")
-    const q = encodeURIComponent(`'${esc(folderId)}' in parents and trashed = false and mimeType != 'application/vnd.google-apps.folder'`)
-    const fields = 'files(id,name,mimeType,size,description,thumbnailLink,hasThumbnail,appProperties,createdTime,modifiedTime)'
-    const res = await this.driveFetch(`${DRIVE_API}/files?q=${q}&fields=${encodeURIComponent(fields)}&orderBy=name&pageSize=200`)
-    if (res.status === 404) {
-      this.folderId = ''
-      return []
-    }
-    if (!res.ok) throw new Error(`Drive music list failed (${res.status})`)
-    const data = await res.json()
+    const fields = 'nextPageToken,files(id,name,mimeType,size,description,thumbnailLink,hasThumbnail,appProperties,createdTime,modifiedTime)'
+    const MAX_DEPTH = 6
+    const MAX_FOLDERS = 500
+    const MAX_SONGS = 2000
+    const CONCURRENCY = 4
+
+    const visitedFolders = new Set([rootFolderId])
+    const seenSongIds = new Set()
     const songs = []
-    for (const f of data.files || []) {
-      const mime = String(f.mimeType || '')
-      if (!mime.startsWith('audio/') && !AUDIO_EXTENSIONS.test(f.name || '')) continue
-      const meta = parseSongMetadata(f.name, f.appProperties || {}, f.description || '')
-      songs.push({
-        id: `drv_${f.id}`,
-        source: 'drive',
-        driveFileId: f.id,
-        title: meta.title,
-        artist: meta.artist,
-        album: meta.album,
-        category: meta.category,
-        mimeType: mime.startsWith('audio/') ? mime : 'audio/mpeg',
-        format: meta.format,
-        sizeBytes: Number(f.size || 0),
-        durationSec: f.appProperties?.durationSec ? Number(f.appProperties.durationSec) : null,
-        hasThumbnail: Boolean(f.hasThumbnail && f.thumbnailLink),
-        addedBy: f.appProperties?.uploadedBy || 'Shyam',
-        createdAt: f.createdTime ? Date.parse(f.createdTime) : Date.now(),
-      })
+    let queue = [{ id: rootFolderId, depth: 0, pathParts: [] }]
+
+    const listFolderPage = async (folderId, pageToken = '') => {
+      const q = encodeURIComponent(`'${esc(folderId)}' in parents and trashed = false`)
+      const tokenPart = pageToken ? `&pageToken=${encodeURIComponent(pageToken)}` : ''
+      const res = await this.driveFetch(`${DRIVE_API}/files?q=${q}&fields=${encodeURIComponent(fields)}&orderBy=name&pageSize=1000${tokenPart}`)
+      if (res.status === 404) {
+        if (folderId === rootFolderId) this.folderId = ''
+        return null
+      }
+      if (!res.ok) throw new Error(`Drive music list failed (${res.status})`)
+      return res.json()
     }
+
+    while (queue.length > 0 && visitedFolders.size <= MAX_FOLDERS && songs.length < MAX_SONGS) {
+      const batch = queue.splice(0, CONCURRENCY)
+      const nextQueue = []
+
+      await Promise.all(batch.map(async node => {
+        let pageToken = ''
+        do {
+          const data = await listFolderPage(node.id, pageToken)
+          if (!data) break
+          for (const f of data.files || []) {
+            const mime = String(f.mimeType || '')
+            if (mime === 'application/vnd.google-apps.folder') {
+              if (node.depth < MAX_DEPTH && !visitedFolders.has(f.id) && visitedFolders.size < MAX_FOLDERS) {
+                visitedFolders.add(f.id)
+                const folderName = String(f.name || '').trim().slice(0, 60)
+                nextQueue.push({
+                  id: f.id,
+                  depth: node.depth + 1,
+                  pathParts: folderName ? [...node.pathParts, folderName] : node.pathParts,
+                })
+              }
+              continue
+            }
+            if (songs.length >= MAX_SONGS || seenSongIds.has(f.id)) continue
+            if (!mime.startsWith('audio/') && !AUDIO_EXTENSIONS.test(f.name || '')) continue
+            seenSongIds.add(f.id)
+
+            const appProps = f.appProperties || {}
+            const meta = parseSongMetadata(f.name, appProps, f.description || '')
+            // Automatically infer category (top-level subfolder) and album (immediate subfolder)
+            // when explicit appProperties aren't set — perfect for imported TeraBox folders!
+            const derivedCategory = !appProps.category && node.pathParts.length > 0
+              ? node.pathParts[0].slice(0, 40)
+              : meta.category
+            const derivedAlbum = !appProps.album && node.pathParts.length > 0
+              ? node.pathParts[node.pathParts.length - 1].slice(0, 80)
+              : meta.album
+
+            songs.push({
+              id: `drv_${f.id}`,
+              source: 'drive',
+              driveFileId: f.id,
+              title: meta.title,
+              artist: meta.artist,
+              album: derivedAlbum,
+              category: derivedCategory,
+              mimeType: mime.startsWith('audio/') ? mime : 'audio/mpeg',
+              format: meta.format,
+              sizeBytes: Number(f.size || 0),
+              durationSec: appProps.durationSec ? Number(appProps.durationSec) : null,
+              hasThumbnail: Boolean(f.hasThumbnail && f.thumbnailLink),
+              addedBy: appProps.uploadedBy || 'Shyam',
+              createdAt: f.createdTime ? Date.parse(f.createdTime) : Date.now(),
+            })
+          }
+          pageToken = data.nextPageToken || ''
+        } while (pageToken && songs.length < MAX_SONGS)
+      }))
+
+      queue = queue.concat(nextQueue)
+    }
+
+    songs.sort((a, b) => a.category.localeCompare(b.category) || a.album.localeCompare(b.album) || a.title.localeCompare(b.title))
     return songs
   }
 
