@@ -1,11 +1,14 @@
-import type { CSSProperties } from 'react'
+import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
 import { AnimatePresence, motion } from 'framer-motion'
 import {
   ChevronDown,
+  FileText,
   Heart,
   Maximize2,
   MessageCircle,
+  Moon,
   Pause,
+  Pencil,
   Play,
   Repeat,
   Repeat1,
@@ -16,7 +19,8 @@ import {
   VolumeX,
 } from 'lucide-react'
 import { formatTime } from '../lib/format'
-import type { PlaybackState, RoomPresence, Song, UserProfile } from '../types'
+import { findActiveLyricIndex, parseLyrics } from '../lib/lyrics'
+import type { PlaybackState, RoomPresence, SleepTimerMode, Song, UserProfile } from '../types'
 import { Artwork } from './Artwork'
 import { Avatar } from './Avatar'
 import { Visualizer } from './Visualizer'
@@ -35,6 +39,10 @@ export function PlayerBar({
   audioBlocked,
   expanded,
   unreadChat,
+  sleepMode,
+  sleepRemainingSec,
+  onSetSleepTimer,
+  onEditSong,
   onSetExpanded,
   onTogglePlay,
   onPrev,
@@ -62,6 +70,10 @@ export function PlayerBar({
   audioBlocked: boolean
   expanded: boolean
   unreadChat: number
+  sleepMode: SleepTimerMode
+  sleepRemainingSec: number | null
+  onSetSleepTimer: (mode: SleepTimerMode) => void
+  onEditSong: (song: Song) => void
   onSetExpanded: (v: boolean) => void
   onTogglePlay: () => void
   onPrev: () => void
@@ -76,12 +88,34 @@ export function PlayerBar({
   onUnlockAudio: () => void
   onToggleChat: () => void
 }) {
+  const [studioTab, setStudioTab] = useState<'art' | 'lyrics'>('art')
+  const [showSleepMenu, setShowSleepMenu] = useState(false)
+  const activeLyricRef = useRef<HTMLButtonElement>(null)
+
+  const parsedLyrics = useMemo(() => parseLyrics(song?.lyrics), [song?.lyrics])
+  const activeLyricIdx = useMemo(
+    () => parsedLyrics.synced ? findActiveLyricIndex(parsedLyrics.lines, currentTime) : -1,
+    [parsedLyrics, currentTime],
+  )
+
+  useEffect(() => {
+    if (studioTab === 'lyrics' && expanded && activeLyricIdx >= 0) {
+      activeLyricRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' })
+    }
+  }, [activeLyricIdx, studioTab, expanded])
+
   const effectiveDur = Math.max(duration || song?.durationSec || 0, 1)
   const clampedTime = Math.min(effectiveDur, Math.max(0, currentTime))
   const progressPct = Math.min(100, Math.max(0, (clampedTime / effectiveDur) * 100))
   const volPct = (muted ? 0 : volume) * 100
   const accentFrom = song?.accentFrom || '#7c3aed'
   const accentTo = song?.accentTo || '#ec4899'
+
+  const sleepLabel = sleepMode === 'track'
+    ? 'Track'
+    : sleepRemainingSec !== null
+      ? `${Math.floor(sleepRemainingSec / 60)}:${String(sleepRemainingSec % 60).padStart(2, '0')}`
+      : null
 
   return (
     <>
@@ -123,16 +157,69 @@ export function PlayerBar({
                 )}
               </div>
 
-              <button
-                type="button"
-                onClick={onSendHeart}
-                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl glass-btn text-pink-300 hover:text-pink-200 text-xs font-semibold cursor-pointer"
-              >
-                <Heart size={13} className="fill-pink-400/70" /> React
-              </button>
+              <div className="flex items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => setStudioTab(t => t === 'art' ? 'lyrics' : 'art')}
+                  className={`inline-flex items-center gap-1.5 px-3 py-2 rounded-xl glass-btn text-xs font-semibold cursor-pointer ${studioTab === 'lyrics' ? 'text-pink-200 ring-1 ring-pink-400/40' : 'text-zinc-200'}`}
+                >
+                  <FileText size={13} />
+                  <span className="hidden sm:inline">{studioTab === 'lyrics' ? 'Artwork' : 'Lyrics'}</span>
+                </button>
+                <div className="relative">
+                  <button
+                    type="button"
+                    onClick={() => setShowSleepMenu(v => !v)}
+                    className={`inline-flex items-center gap-1 px-2.5 py-2 rounded-xl glass-btn text-xs font-semibold cursor-pointer ${sleepMode ? 'text-amber-300' : 'text-zinc-200'}`}
+                    aria-label="Sleep timer"
+                  >
+                    <Moon size={13} />
+                    {sleepLabel && <span className="font-mono tabular-nums text-[10.5px]">{sleepLabel}</span>}
+                  </button>
+                  <AnimatePresence>
+                    {showSleepMenu && (
+                      <motion.div
+                        initial={{ opacity: 0, y: 4, scale: 0.96 }}
+                        animate={{ opacity: 1, y: 0, scale: 1 }}
+                        exit={{ opacity: 0, y: 4, scale: 0.96 }}
+                        className="absolute right-0 top-11 w-44 glass-panel rounded-2xl p-1.5 z-30"
+                      >
+                        <p className="px-2.5 py-1 text-[10px] font-semibold uppercase tracking-[0.12em] text-zinc-500">Sleep timer</p>
+                        {([
+                          { v: null, label: 'Off' },
+                          { v: 15, label: '15 minutes' },
+                          { v: 30, label: '30 minutes' },
+                          { v: 60, label: '60 minutes' },
+                          { v: 'track', label: 'End of track' },
+                        ] as { v: SleepTimerMode; label: string }[]).map(opt => (
+                          <button
+                            key={String(opt.v)}
+                            type="button"
+                            onClick={() => { onSetSleepTimer(opt.v); setShowSleepMenu(false) }}
+                            className={`w-full text-left px-2.5 py-1.5 rounded-xl text-xs flex items-center justify-between cursor-pointer ${
+                              sleepMode === opt.v ? 'bg-pink-500/20 text-pink-200' : 'text-zinc-200 hover:bg-white/10'
+                            }`}
+                          >
+                            <span>{opt.label}</span>
+                            {sleepMode === opt.v && <span>✓</span>}
+                          </button>
+                        ))}
+                      </motion.div>
+                    )}
+                  </AnimatePresence>
+                </div>
+                <button
+                  type="button"
+                  onClick={onSendHeart}
+                  className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl glass-btn text-pink-300 hover:text-pink-200 text-xs font-semibold cursor-pointer"
+                >
+                  <Heart size={13} className="fill-pink-400/70" />
+                  <span className="hidden sm:inline">React</span>
+                </button>
+              </div>
             </div>
 
-            <div className="relative z-10 flex-1 flex flex-col items-center justify-center max-w-lg w-full mx-auto py-4 sm:py-8 gap-4 sm:gap-6">
+            <div className="relative z-10 flex-1 flex flex-col items-center justify-center max-w-lg w-full mx-auto py-4 sm:py-8 gap-4 sm:gap-5">
               {/* Dual synced avatars */}
               <div className="flex items-center -space-x-2.5">
                 <Avatar user={users.Shyam} size="sm" online={presence.Shyam.online} inRoom={presence.Shyam.inRoom} glow={presence.listeningTogether} />
@@ -142,14 +229,57 @@ export function PlayerBar({
                 <Avatar user={users.Penguin} size="sm" online={presence.Penguin.online} inRoom={presence.Penguin.inRoom} glow={presence.listeningTogether} />
               </div>
 
-              {/* Hero artwork */}
-              <div className="relative my-0.5 sm:my-1">
-                <div
-                  className="pointer-events-none absolute -inset-7 sm:-inset-8 rounded-full blur-3xl opacity-70 transition-all duration-1000"
-                  style={{ background: `linear-gradient(135deg, ${accentFrom}66, ${accentTo}66)` }}
-                />
-                <Artwork song={song} size="xl" spinning={playback.isPlaying} vinyl={Boolean(playback.isPlaying)} className="relative !w-52 !h-52 sm:!w-72 sm:!h-72" />
-              </div>
+              {/* Artwork OR Synced Lyrics */}
+              {studioTab === 'art' ? (
+                <div className="relative my-0.5 sm:my-1">
+                  <div
+                    className="pointer-events-none absolute -inset-7 sm:-inset-8 rounded-full blur-3xl opacity-70 transition-all duration-1000"
+                    style={{ background: `linear-gradient(135deg, ${accentFrom}66, ${accentTo}66)` }}
+                  />
+                  <Artwork song={song} size="xl" spinning={playback.isPlaying} vinyl={Boolean(playback.isPlaying)} className="relative !w-52 !h-52 sm:!w-72 sm:!h-72" />
+                </div>
+              ) : (
+                <div className="w-full h-56 sm:h-72 rounded-3xl bg-black/30 border border-white/[0.08] p-5 overflow-y-auto no-scrollbar text-center space-y-3">
+                  {parsedLyrics.lines.length === 0 ? (
+                    <div className="h-full flex flex-col items-center justify-center gap-3 text-zinc-400">
+                      <FileText size={28} className="opacity-45" />
+                      <p className="text-sm font-medium text-zinc-200">No lyrics added yet</p>
+                      {song && (
+                        <button
+                          type="button"
+                          onClick={() => onEditSong(song)}
+                          className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl glass-btn text-xs font-semibold text-pink-200 cursor-pointer"
+                        >
+                          <Pencil size={12} /> Add Lyrics / .lrc
+                        </button>
+                      )}
+                    </div>
+                  ) : (
+                    parsedLyrics.lines.map((line, i) => {
+                      const isActive = parsedLyrics.synced && i === activeLyricIdx
+                      return (
+                        <button
+                          key={`${i}-${line.text.slice(0, 12)}`}
+                          ref={isActive ? activeLyricRef : undefined}
+                          type="button"
+                          onClick={() => { if (line.timeSec !== null) onSeek(line.timeSec) }}
+                          className={`block w-full text-center transition-all duration-300 ${
+                            line.timeSec !== null ? 'cursor-pointer' : 'cursor-default'
+                          } ${
+                            isActive
+                              ? 'text-lg sm:text-xl font-bold text-white scale-[1.03] drop-shadow-[0_0_16px_rgba(244,114,182,0.5)]'
+                              : parsedLyrics.synced
+                                ? 'text-sm sm:text-base text-zinc-500 hover:text-zinc-300'
+                                : 'text-sm sm:text-base text-zinc-200/90'
+                          }`}
+                        >
+                          {line.text}
+                        </button>
+                      )
+                    })
+                  )}
+                </div>
+              )}
 
               <div className="text-center w-full px-2">
                 <h2 className="font-serif text-2xl sm:text-4xl font-semibold text-white tracking-tight truncate">
@@ -158,6 +288,12 @@ export function PlayerBar({
                 <p className="text-[13px] sm:text-sm text-zinc-300/80 mt-1 sm:mt-1.5 truncate">
                   {song ? `${song.artist} · ${song.album}` : 'Your synchronized queue is ready'}
                 </p>
+                {song?.note && (
+                  <p className="mt-2 inline-flex items-center gap-1.5 max-w-full px-3 py-1 rounded-full bg-pink-500/12 border border-pink-400/20 text-[11px] text-pink-200 truncate">
+                    <Heart size={10} className="fill-pink-400 shrink-0" />
+                    <span className="truncate">{song.note}</span>
+                  </p>
+                )}
               </div>
 
               <Visualizer levels={visualizerLevels} playing={playback.isPlaying} bars={26} height={38} className="w-full max-w-sm" />

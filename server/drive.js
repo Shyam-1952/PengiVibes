@@ -398,6 +398,35 @@ export class DriveMusicClient {
     return { contentType, buffer }
   }
 
+  async updateSongMetadata(driveFileId, { title, artist, album, category }) {
+    const safeId = sanitizeDriveId(driveFileId)
+    const appProperties = {
+      ...(title !== undefined ? { title: String(title).slice(0, 80) } : {}),
+      ...(artist !== undefined ? { artist: String(artist).slice(0, 80) } : {}),
+      ...(album !== undefined ? { album: String(album).slice(0, 80) } : {}),
+      ...(category !== undefined ? { category: String(category).slice(0, 40) } : {}),
+    }
+    const res = await this.driveFetch(`${DRIVE_API}/files/${encodeURIComponent(safeId)}?fields=id`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json; charset=UTF-8' },
+      body: JSON.stringify({ appProperties }),
+    })
+    if (!res.ok) throw new Error(`Drive metadata update failed (${res.status})`)
+    return true
+  }
+
+  async trashSong(driveFileId) {
+    const safeId = sanitizeDriveId(driveFileId)
+    const res = await this.driveFetch(`${DRIVE_API}/files/${encodeURIComponent(safeId)}?fields=id`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json; charset=UTF-8' },
+      body: JSON.stringify({ trashed: true }),
+    })
+    if (res.status === 404) return false
+    if (!res.ok) throw new Error(`Drive trash failed (${res.status})`)
+    return true
+  }
+
   async uploadAudioFromFile({ fileName, mimeType, filePath, totalSize, title, artist, album, category, uploadedBy }) {
     const folderId = await this.ensureMusicFolder()
     const safeName = String(fileName || 'track.mp3').replace(/[\\/:*?"<>|\u0000-\u001f]/g, '-').trim() || 'track.mp3'

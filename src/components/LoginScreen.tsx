@@ -1,6 +1,7 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { motion } from 'framer-motion'
 import { Check, Eye, EyeOff, Heart, Lock, Music2, Sparkles } from 'lucide-react'
+import { API_BASE } from '../lib/format'
 
 export function LoginScreen({
   onLogin,
@@ -12,6 +13,20 @@ export function LoginScreen({
   const [showPw, setShowPw] = useState(false)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
+  const [serverStatus, setServerStatus] = useState<'checking' | 'ready' | 'waking'>('checking')
+
+  // Silently wake Render free-tier backend while the user types their password
+  useEffect(() => {
+    let active = true
+    const slowTimer = window.setTimeout(() => {
+      if (active) setServerStatus('waking')
+    }, 2200)
+    fetch(`${API_BASE}/healthz`, { cache: 'no-store' })
+      .then(r => { if (active) setServerStatus(r.ok ? 'ready' : 'waking') })
+      .catch(() => { if (active) setServerStatus('waking') })
+      .finally(() => window.clearTimeout(slowTimer))
+    return () => { active = false; window.clearTimeout(slowTimer) }
+  }, [])
 
   const submit = async (e: React.FormEvent) => {
     e.preventDefault()
@@ -142,8 +157,15 @@ export function LoginScreen({
             disabled={busy}
             className="w-full h-12 rounded-xl font-semibold text-sm text-white bg-gradient-to-r from-violet-600 via-fuchsia-500 to-pink-500 hover:brightness-110 active:scale-[0.985] transition shadow-[0_12px_32px_rgba(192,132,252,0.3)] disabled:opacity-60 cursor-pointer"
           >
-            {busy ? 'Entering room…' : 'Enter Our Music Room'}
+            {busy ? (serverStatus === 'waking' ? 'Waking up room…' : 'Entering room…') : 'Enter Our Music Room'}
           </button>
+
+          {serverStatus === 'waking' && (
+            <p className="flex items-center justify-center gap-2 text-[11px] text-amber-200/85">
+              <span className="w-2 h-2 rounded-full bg-amber-400 animate-pulse" />
+              Waking up your private server (~30s on idle start)…
+            </p>
+          )}
         </form>
 
         <div className="mt-7 pt-5 border-t border-white/[0.07] flex items-center justify-between gap-2 text-[11px] text-zinc-500">

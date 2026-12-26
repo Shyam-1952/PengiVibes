@@ -2,6 +2,8 @@ export type UserId = 'Shyam' | 'Penguin'
 
 export type AvatarStyle = 'violet' | 'rose' | 'indigo' | 'emerald'
 
+export type RoomTheme = 'aurora' | 'rose' | 'ocean' | 'sunset'
+
 export type UserProfile = {
   id: UserId
   displayName: string
@@ -42,6 +44,8 @@ export type Song = {
   playCount: number
   lastPlayedAt: number | null
   addedBy: UserId
+  note?: string
+  lyrics?: string
   streamToken: string
 }
 
@@ -80,6 +84,19 @@ export type ChatMessage = {
   createdAt: number
   deliveredAt: number | null
   readAt: number | null
+  reactions?: Partial<Record<UserId, string>>
+  sharedSongId?: string | null
+  sharedPositionSec?: number | null
+}
+
+export type ListeningSession = {
+  id: string
+  songId: string | null
+  startedAt: number
+  lastTickAt?: number
+  endedAt: number | null
+  durationSec: number
+  together: boolean
 }
 
 export type BootstrapPayload = {
@@ -92,6 +109,8 @@ export type BootstrapPayload = {
   playback: PlaybackState
   recentSongIds: string[]
   messages: ChatMessage[]
+  listeningSessions?: ListeningSession[]
+  theme?: RoomTheme
   driveEnabled: boolean
   mode: 'drive' | 'sample'
 }
@@ -101,3 +120,5 @@ export type FloatingHeart = {
   emoji: string
   x: number
 }
+
+export type SleepTimerMode = null | 15 | 30 | 60 | 'track'

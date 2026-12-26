@@ -5,10 +5,13 @@ import type {
   BootstrapPayload,
   ChatMessage,
   FloatingHeart,
+  ListeningSession,
   PlaybackState,
   Playlist,
   RepeatMode,
   RoomPresence,
+  RoomTheme,
+  SleepTimerMode,
   Song,
   UserId,
   UserProfile,
@@ -43,6 +46,11 @@ export function useMusicRoom() {
   })
   const [recentSongIds, setRecentSongIds] = useState<string[]>([])
   const [messages, setMessages] = useState<ChatMessage[]>([])
+  const [listeningSessions, setListeningSessions] = useState<ListeningSession[]>([])
+  const [theme, setTheme] = useState<RoomTheme>('aurora')
+  const [sleepMode, setSleepMode] = useState<SleepTimerMode>(null)
+  const [sleepEndsAt, setSleepEndsAt] = useState<number | null>(null)
+  const [sleepRemainingSec, setSleepRemainingSec] = useState<number | null>(null)
   const [driveEnabled, setDriveEnabled] = useState(false)
   const [mode, setMode] = useState<'drive' | 'sample'>('sample')
   const [inRoom, setInRoom] = useState(false)
@@ -60,12 +68,17 @@ export function useMusicRoom() {
 
   const wsRef = useRef<WebSocket | null>(null)
   const audioRef = useRef<HTMLAudioElement | null>(null)
+  const preloadAudioRef = useRef<HTMLAudioElement | null>(null)
+  const preloadedSongIdRef = useRef<string | null>(null)
   const analyserRef = useRef<AnalyserNode | null>(null)
   const audioCtxRef = useRef<AudioContext | null>(null)
   const clockOffsetRef = useRef(0) // serverTime - localTime
   const playbackRef = useRef<PlaybackState>(playback)
   const songsRef = useRef<Song[]>(songs)
   const inRoomRef = useRef(inRoom)
+  const sleepModeRef = useRef<SleepTimerMode>(null)
+  const volumeRef = useRef(volume)
+  const mutedRef = useRef(muted)
   const typingTimerRef = useRef<number | null>(null)
   const lastTypingSentRef = useRef(0)
   const tokenRef = useRef(token)
@@ -75,6 +88,9 @@ export function useMusicRoom() {
   songsRef.current = songs
   inRoomRef.current = inRoom
   tokenRef.current = token
+  sleepModeRef.current = sleepMode
+  volumeRef.current = volume
+  mutedRef.current = muted
 
   const showToast = useCallback((text: string) => {
     setToast(text)
@@ -104,6 +120,8 @@ export function useMusicRoom() {
     setPlayback(data.playback)
     setRecentSongIds(data.recentSongIds || [])
     setMessages(data.messages || [])
+    setListeningSessions(data.listeningSessions || [])
+    if (data.theme) setTheme(data.theme)
     setDriveEnabled(Boolean(data.driveEnabled))
     setMode(data.mode || 'sample')
     if (data.playback.serverTime) {
@@ -177,6 +195,16 @@ export function useMusicRoom() {
       syncAudioElement(playbackRef.current, true)
     }
     const onEnded = () => {
+      if (sleepModeRef.current === 'track') {
+        setSleepMode(null)
+        setSleepEndsAt(null)
+        setSleepRemainingSec(null)
+        if (wsRef.current?.readyState === WebSocket.OPEN) {
+          wsRef.current.send(JSON.stringify({ type: 'playback_action', action: 'pause', positionSec: 0 }))
+        }
+        showToast('Sleep timer paused playback 🌙')
+        return
+      }
       if (wsRef.current?.readyState === WebSocket.OPEN) {
         wsRef.current.send(JSON.stringify({
           type: 'playback_action',
@@ -202,12 +230,70 @@ export function useMusicRoom() {
     }
   }, [])
 
-  // Volume sync
+  // Sync volume (respects sleep timer fade-out when active)
   useEffect(() => {
     if (audioRef.current) {
-      audioRef.current.volume = muted ? 0 : volume
+      let factor = 1
+      if (sleepRemainingSec !== null && sleepRemainingSec > 0 && sleepRemainingSec <= 15) {
+        factor = Math.max(0.08, sleepRemainingSec / 15)
+      }
+      audioRef.current.volume = muted ? 0 : volume * factor
     }
-  }, [volume, muted])
+  }, [volume, muted, sleepRemainingSec])
+
+  // Sleep timer countdown ticker
+  useEffect(() => {
+    if (!sleepEndsAt || typeof sleepMode !== 'number') {
+      setSleepRemainingSec(null)
+      return
+    }
+    const tick = () => {
+      const rem = Math.max(0, Math.ceil((sleepEndsAt - Date.now()) / 1000))
+      setSleepRemainingSec(rem)
+      if (rem <= 0) {
+        setSleepMode(null)
+        setSleepEndsAt(null)
+        setSleepRemainingSec(null)
+        if (audioRef.current) audioRef.current.volume = mutedRef.current ? 0 : volumeRef.current
+        if (playbackRef.current.isPlaying && wsRef.current?.readyState === WebSocket.OPEN) {
+          wsRef.current.send(JSON.stringify({
+            type: 'playback_action',
+            action: 'pause',
+            positionSec: audioRef.current?.currentTime ?? 0,
+          }))
+        }
+        showToast('Sweet dreams — sleep timer paused playback 🌙')
+      }
+    }
+    tick()
+    const id = window.setInterval(tick, 1000)
+    return () => window.clearInterval(id)
+  }, [sleepEndsAt, sleepMode, showToast])
+
+  // Silent preload of the next track in queue for faster transitions
+  useEffect(() => {
+    if (!me || !songs.length) return
+    const queue = playback.queueSongIds.length ? playback.queueSongIds : songs.map(s => s.id)
+    const idx = queue.indexOf(playback.songId || '')
+    const nextId = idx >= 0 && queue.length > 1 ? queue[(idx + 1) % queue.length] : null
+    if (!nextId || preloadedSongIdRef.current === nextId) return
+    const nextSong = songs.find(s => s.id === nextId)
+    if (!nextSong) return
+    if (!preloadAudioRef.current) {
+      const pre = new Audio()
+      pre.preload = 'metadata'
+      pre.crossOrigin = 'anonymous'
+      preloadAudioRef.current = pre
+    }
+    preloadedSongIdRef.current = nextId
+    preloadAudioRef.current.src = songAudioUrl(nextSong)
+    preloadAudioRef.current.load()
+  }, [me, songs, playback.songId, playback.queueSongIds])
+
+  // Apply room mood theme class on <html>
+  useEffect(() => {
+    document.documentElement.dataset.theme = theme
+  }, [theme])
 
   // Lazy-enable Web Audio analyser on user gesture for live frequency bars
   const ensureVisualizer = useCallback(() => {
@@ -332,6 +418,11 @@ export function useMusicRoom() {
           return
         }
 
+        if (msg.type === 'theme_updated' && msg.theme) {
+          setTheme(msg.theme)
+          return
+        }
+
         if (msg.type === 'library_updated') {
           setSongs(msg.songs || [])
           setPlaylists(msg.playlists || [])
@@ -389,6 +480,11 @@ export function useMusicRoom() {
 
         if (msg.type === 'chat_message' && msg.message) {
           setMessages(prev => prev.some(m => m.id === msg.message.id) ? prev : [...prev, msg.message])
+          return
+        }
+
+        if (msg.type === 'chat_reaction' && msg.messageId) {
+          setMessages(prev => prev.map(m => m.id === msg.messageId ? { ...m, reactions: msg.reactions || {} } : m))
           return
         }
 
@@ -539,12 +635,55 @@ export function useMusicRoom() {
     syncAudioElement(playbackRef.current, true)
   }, [ensureVisualizer, syncAudioElement])
 
-  const sendChat = useCallback((body: string) => {
+  const sendChat = useCallback((body: string, shared?: { songId: string; positionSec?: number }) => {
     const clean = body.trim()
-    if (!clean || wsRef.current?.readyState !== WebSocket.OPEN) return
-    wsRef.current.send(JSON.stringify({ type: 'chat_send', body: clean }))
+    if ((!clean && !shared) || wsRef.current?.readyState !== WebSocket.OPEN) return
+    wsRef.current.send(JSON.stringify({
+      type: 'chat_send',
+      body: clean,
+      ...(shared ? { sharedSongId: shared.songId, sharedPositionSec: shared.positionSec } : {}),
+    }))
     wsRef.current.send(JSON.stringify({ type: 'chat_typing', active: false }))
   }, [])
+
+  const reactToMessage = useCallback((messageId: string, emoji: string) => {
+    if (wsRef.current?.readyState !== WebSocket.OPEN) return
+    wsRef.current.send(JSON.stringify({ type: 'chat_react', messageId, emoji }))
+  }, [])
+
+  const playNext = useCallback((songId: string) => {
+    sendPlayback({ action: 'play_next', songId })
+    showToast('Playing next ♪')
+  }, [sendPlayback, showToast])
+
+  const addToQueue = useCallback((songId: string) => {
+    sendPlayback({ action: 'queue_add', songId })
+    showToast('Added to queue ♪')
+  }, [sendPlayback, showToast])
+
+  const removeFromQueue = useCallback((songId: string) => {
+    sendPlayback({ action: 'queue_remove', songId })
+  }, [sendPlayback])
+
+  const moveInQueue = useCallback((songId: string, dir: -1 | 1) => {
+    sendPlayback({ action: 'queue_move', songId, dir })
+  }, [sendPlayback])
+
+  const setSleepTimer = useCallback((mode: SleepTimerMode) => {
+    setSleepMode(mode)
+    if (typeof mode === 'number') {
+      setSleepEndsAt(Date.now() + mode * 60_000)
+      showToast(`Sleep timer set for ${mode}m 🌙`)
+    } else if (mode === 'track') {
+      setSleepEndsAt(null)
+      setSleepRemainingSec(null)
+      showToast('Will pause after this track 🌙')
+    } else {
+      setSleepEndsAt(null)
+      setSleepRemainingSec(null)
+      showToast('Sleep timer turned off')
+    }
+  }, [showToast])
 
   const sendTyping = useCallback((active: boolean) => {
     if (wsRef.current?.readyState !== WebSocket.OPEN) return
@@ -599,6 +738,31 @@ export function useMusicRoom() {
     await apiFetch(`/api/playlists/${encodeURIComponent(id)}`, { method: 'DELETE' })
     showToast('Playlist removed')
   }, [apiFetch, showToast])
+
+  const updatePlaylist = useCallback(async (id: string, patch: { name?: string; description?: string }) => {
+    await apiFetch(`/api/playlists/${encodeURIComponent(id)}`, { method: 'PATCH', body: JSON.stringify(patch) })
+    showToast('Playlist updated ✨')
+  }, [apiFetch, showToast])
+
+  const updateSong = useCallback(async (songId: string, patch: { title?: string; artist?: string; album?: string; category?: string; note?: string; lyrics?: string }) => {
+    const data = await apiFetch(`/api/songs/${encodeURIComponent(songId)}`, { method: 'PATCH', body: JSON.stringify(patch) })
+    if (data.song) {
+      setSongs(prev => prev.map(s => s.id === songId ? data.song : s))
+    }
+    showToast('Song details saved ✨')
+  }, [apiFetch, showToast])
+
+  const deleteSong = useCallback(async (songId: string) => {
+    await apiFetch(`/api/songs/${encodeURIComponent(songId)}`, { method: 'DELETE' })
+    showToast('Song removed from Google Drive')
+  }, [apiFetch, showToast])
+
+  const changeTheme = useCallback(async (nextTheme: RoomTheme) => {
+    setTheme(nextTheme)
+    try {
+      await apiFetch('/api/theme', { method: 'POST', body: JSON.stringify({ theme: nextTheme }) })
+    } catch { /* keep local selection */ }
+  }, [apiFetch])
 
   const addSongToPlaylist = useCallback(async (playlistId: string, songId: string) => {
     await apiFetch(`/api/playlists/${encodeURIComponent(playlistId)}/songs`, {
@@ -663,6 +827,44 @@ export function useMusicRoom() {
   const currentSong = songs.find(s => s.id === playback.songId) || null
   const partnerId: UserId = me === 'Shyam' ? 'Penguin' : 'Shyam'
 
+  // Lock-screen & Bluetooth earbud controls via MediaSession API
+  useEffect(() => {
+    if (!('mediaSession' in navigator) || !currentSong) return
+    try {
+      navigator.mediaSession.metadata = new MediaMetadata({
+        title: currentSong.title,
+        artist: currentSong.artist,
+        album: currentSong.album || 'PengiVibes',
+        artwork: currentSong.hasThumbnail
+          ? [{ src: `${API_BASE}/api/thumb/${encodeURIComponent(currentSong.id)}?token=${encodeURIComponent(currentSong.streamToken)}`, sizes: '512x512' }]
+          : [{ src: './favicon.svg', sizes: 'any', type: 'image/svg+xml' }],
+      })
+      navigator.mediaSession.playbackState = playback.isPlaying ? 'playing' : 'paused'
+      navigator.mediaSession.setActionHandler('play', () => { if (!playbackRef.current.isPlaying) togglePlay() })
+      navigator.mediaSession.setActionHandler('pause', () => { if (playbackRef.current.isPlaying) togglePlay() })
+      navigator.mediaSession.setActionHandler('previoustrack', prevTrack)
+      navigator.mediaSession.setActionHandler('nexttrack', nextTrack)
+      navigator.mediaSession.setActionHandler('seekto', details => {
+        if (typeof details.seekTime === 'number') seekTo(details.seekTime)
+      })
+      navigator.mediaSession.setActionHandler('seekbackward', () => seekTo(Math.max(0, (audioRef.current?.currentTime || 0) - 10)))
+      navigator.mediaSession.setActionHandler('seekforward', () => seekTo((audioRef.current?.currentTime || 0) + 10))
+    } catch { /* unsupported browser */ }
+  }, [currentSong, playback.isPlaying, togglePlay, prevTrack, nextTrack, seekTo])
+
+  useEffect(() => {
+    if (!('mediaSession' in navigator) || !('setPositionState' in navigator.mediaSession)) return
+    const dur = duration || currentSong?.durationSec || 0
+    if (dur <= 0 || !Number.isFinite(dur)) return
+    try {
+      navigator.mediaSession.setPositionState({
+        duration: dur,
+        playbackRate: 1,
+        position: Math.min(dur, Math.max(0, currentTime)),
+      })
+    } catch { /* ignore */ }
+  }, [currentTime, duration, currentSong?.durationSec])
+
   return {
     me,
     partnerId,
@@ -676,6 +878,12 @@ export function useMusicRoom() {
     currentSong,
     recentSongIds,
     messages,
+    listeningSessions,
+    theme,
+    changeTheme,
+    sleepMode,
+    sleepRemainingSec,
+    setSleepTimer,
     driveEnabled,
     mode,
     inRoom,
@@ -698,6 +906,10 @@ export function useMusicRoom() {
     login,
     logout,
     playSong,
+    playNext,
+    addToQueue,
+    removeFromQueue,
+    moveInQueue,
     togglePlay,
     seekTo,
     nextTrack,
@@ -705,13 +917,17 @@ export function useMusicRoom() {
     toggleShuffle,
     cycleRepeat,
     sendChat,
+    reactToMessage,
     sendTyping,
     markMessagesRead,
     sendHeart,
     toggleFavorite,
     syncDrive,
     createPlaylist,
+    updatePlaylist,
     deletePlaylist,
+    updateSong,
+    deleteSong,
     addSongToPlaylist,
     removeSongFromPlaylist,
     updateProfile,

@@ -42,7 +42,7 @@ html, body, #root {
   font-variant-numeric: tabular-nums;
 }
 
-/* Deep tactile obsidian aurora canvas with subtle dot-grid texture */
+/* Deep tactile obsidian aurora canvas with shared mood themes */
 .aurora-bg {
   position: relative;
   background:
@@ -50,6 +50,30 @@ html, body, #root {
     radial-gradient(ellipse 55% 45% at 88% 12%, rgba(236, 72, 153, 0.13), transparent 60%),
     radial-gradient(ellipse 60% 45% at 50% 100%, rgba(139, 92, 246, 0.12), transparent 65%),
     linear-gradient(180deg, #06050c 0%, #0a0714 55%, #06050c 100%);
+}
+
+html[data-theme="rose"] .aurora-bg {
+  background:
+    radial-gradient(ellipse 65% 50% at 15% 12%, rgba(244, 63, 94, 0.2), transparent 62%),
+    radial-gradient(ellipse 55% 45% at 85% 16%, rgba(236, 72, 153, 0.17), transparent 60%),
+    radial-gradient(ellipse 60% 45% at 50% 100%, rgba(190, 24, 93, 0.16), transparent 65%),
+    linear-gradient(180deg, #090408 0%, #140812 55%, #080408 100%);
+}
+
+html[data-theme="ocean"] .aurora-bg {
+  background:
+    radial-gradient(ellipse 65% 50% at 14% 12%, rgba(14, 165, 233, 0.18), transparent 62%),
+    radial-gradient(ellipse 55% 45% at 86% 18%, rgba(45, 212, 191, 0.13), transparent 60%),
+    radial-gradient(ellipse 60% 45% at 50% 100%, rgba(99, 102, 241, 0.15), transparent 65%),
+    linear-gradient(180deg, #040810 0%, #07111e 55%, #04070d 100%);
+}
+
+html[data-theme="sunset"] .aurora-bg {
+  background:
+    radial-gradient(ellipse 65% 50% at 14% 12%, rgba(249, 115, 22, 0.18), transparent 62%),
+    radial-gradient(ellipse 55% 45% at 85% 16%, rgba(236, 72, 153, 0.16), transparent 60%),
+    radial-gradient(ellipse 60% 45% at 50% 100%, rgba(168, 85, 247, 0.14), transparent 65%),
+    linear-gradient(180deg, #0b0608 0%, #160c11 55%, #090507 100%);
 }
 
 .aurora-bg::before {

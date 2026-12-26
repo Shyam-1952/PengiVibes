@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { AnimatePresence, motion } from 'framer-motion'
 import {
   ArrowRight,
@@ -11,7 +11,9 @@ import {
   LogOut,
   MessageCircle,
   Music2,
+  Palette,
   Pause,
+  Pencil,
   Play,
   Plus,
   RefreshCw,
@@ -30,12 +32,21 @@ import { HeartBurst } from './components/HeartBurst'
 import { LoginScreen } from './components/LoginScreen'
 import { PlayerBar } from './components/PlayerBar'
 import { ProfileModal } from './components/ProfileModal'
+import { QueuePanel } from './components/QueuePanel'
+import { SongDetailModal } from './components/SongDetailModal'
 import { UploadModal } from './components/UploadModal'
 import { useMusicRoom } from './hooks/useMusicRoom'
 import { formatDurationLong, formatTime, greetingFor } from './lib/format'
-import type { Song } from './types'
+import type { RoomTheme, Song } from './types'
 
-type View = 'home' | 'library' | 'favorites' | `playlist:${string}`
+type View = 'home' | 'library' | 'favorites' | 'memories' | `playlist:${string}`
+
+const THEME_OPTIONS: { id: RoomTheme; label: string; swatch: string }[] = [
+  { id: 'aurora', label: 'Aurora', swatch: 'from-violet-500 via-fuchsia-500 to-pink-500' },
+  { id: 'rose', label: 'Midnight Rose', swatch: 'from-rose-500 via-pink-500 to-fuchsia-600' },
+  { id: 'ocean', label: 'Ocean Dusk', swatch: 'from-sky-400 via-cyan-400 to-indigo-500' },
+  { id: 'sunset', label: 'Golden Sunset', swatch: 'from-orange-400 via-rose-500 to-purple-500' },
+]
 
 export default function App() {
   const room = useMusicRoom()
@@ -48,10 +59,50 @@ export default function App() {
   const [playerExpanded, setPlayerExpanded] = useState(false)
   const [showUpload, setShowUpload] = useState(false)
   const [showProfile, setShowProfile] = useState(false)
+  const [editingSong, setEditingSong] = useState<Song | null>(null)
+  const [dockTab, setDockTab] = useState<'chat' | 'queue'>('chat')
   const [newPlName, setNewPlName] = useState('')
   const [showNewPl, setShowNewPl] = useState(false)
+  const [editingPlName, setEditingPlName] = useState<string | null>(null)
   const [playlistMenuSongId, setPlaylistMenuSongId] = useState<string | null>(null)
   const [syncingDrive, setSyncingDrive] = useState(false)
+
+  // Desktop keyboard shortcuts (ignored while typing inside form inputs)
+  useEffect(() => {
+    if (!room.me) return
+    const onKeyDown = (e: KeyboardEvent) => {
+      const target = e.target as HTMLElement | null
+      const tag = target?.tagName?.toLowerCase()
+      if (tag === 'input' || tag === 'textarea' || tag === 'select' || target?.isContentEditable) return
+      if (e.metaKey || e.ctrlKey || e.altKey) return
+
+      if (e.code === 'Space') {
+        e.preventDefault()
+        room.togglePlay()
+      } else if (e.key === 'ArrowRight') {
+        e.preventDefault()
+        room.seekTo(room.currentTime + 5)
+      } else if (e.key === 'ArrowLeft') {
+        e.preventDefault()
+        room.seekTo(Math.max(0, room.currentTime - 5))
+      } else if (e.key.toLowerCase() === 'm') {
+        room.setMuted(m => !m)
+      } else if (e.key.toLowerCase() === 'f') {
+        setPlayerExpanded(v => !v)
+      } else if (e.key.toLowerCase() === 'l' && room.currentSong) {
+        room.toggleFavorite(room.currentSong.id)
+      } else if (e.key.toLowerCase() === 'n') {
+        room.nextTrack()
+      } else if (e.key.toLowerCase() === 'p') {
+        room.prevTrack()
+      } else if (e.key === 'Escape') {
+        setPlayerExpanded(false)
+        setPlaylistMenuSongId(null)
+      }
+    }
+    window.addEventListener('keydown', onKeyDown)
+    return () => window.removeEventListener('keydown', onKeyDown)
+  }, [room.me, room.currentTime, room.currentSong, room.togglePlay, room.seekTo, room.setMuted, room.toggleFavorite, room.nextTrack, room.prevTrack])
 
   const meUser = room.me && room.users ? room.users[room.me] : null
   const partnerUser = room.users ? room.users[room.partnerId] : null
@@ -127,7 +178,14 @@ export default function App() {
     view === 'home' ? 'Dashboard'
       : view === 'library' ? 'Music Library'
         : view === 'favorites' ? 'Favorites'
-          : activePlaylist?.name || 'Playlist'
+          : view === 'memories' ? 'Memories & Vibes'
+            : activePlaylist?.name || 'Playlist'
+
+  const topPlayedSongs = useMemo(
+    () => [...room.songs].sort((a, b) => (b.playCount || 0) - (a.playCount || 0)).slice(0, 5),
+    [room.songs],
+  )
+  const notedSongs = useMemo(() => room.songs.filter(s => s.note && s.note.trim().length > 0), [room.songs])
 
   const handleSyncDrive = async () => {
     setSyncingDrive(true)
@@ -283,8 +341,30 @@ export default function App() {
                   animate={{ opacity: 1, y: 0, scale: 1 }}
                   exit={{ opacity: 0, y: 4, scale: 0.96 }}
                   transition={{ duration: 0.14 }}
-                  className="hidden sm:block absolute right-0 top-9 w-52 glass-panel rounded-2xl p-1.5 z-30"
+                  className="hidden sm:block absolute right-0 top-9 w-56 glass-panel rounded-2xl p-1.5 z-30"
                 >
+                  <button
+                    type="button"
+                    onClick={() => { setPlaylistMenuSongId(null); room.playNext(song.id) }}
+                    className="w-full text-left px-2.5 py-1.5 rounded-xl text-xs text-zinc-200 hover:bg-white/[0.08] flex items-center gap-2 transition cursor-pointer"
+                  >
+                    <Play size={12} className="text-pink-400" /> Play Next
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => { setPlaylistMenuSongId(null); room.addToQueue(song.id) }}
+                    className="w-full text-left px-2.5 py-1.5 rounded-xl text-xs text-zinc-200 hover:bg-white/[0.08] flex items-center gap-2 transition cursor-pointer"
+                  >
+                    <ListMusic size={12} className="text-violet-300" /> Add to Queue
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => { setPlaylistMenuSongId(null); setEditingSong(song) }}
+                    className="w-full text-left px-2.5 py-1.5 rounded-xl text-xs text-zinc-200 hover:bg-white/[0.08] flex items-center gap-2 transition cursor-pointer"
+                  >
+                    <Pencil size={12} className="text-zinc-400" /> Edit / Memory / Lyrics
+                  </button>
+                  <div className="my-1 border-t border-white/[0.07]" />
                   <p className="px-2.5 py-1 text-[10px] font-semibold uppercase tracking-[0.12em] text-zinc-500">Add to playlist</p>
                   {room.playlists.map(pl => {
                     const has = pl.songIds.includes(song.id)
@@ -373,6 +453,7 @@ export default function App() {
           { id: 'home' as View, label: 'Dashboard', icon: Home },
           { id: 'library' as View, label: 'Music Library', icon: Library, badge: room.songs.length },
           { id: 'favorites' as View, label: 'Favorites', icon: Heart, badge: sharedFavIds.length || undefined },
+          { id: 'memories' as View, label: 'Memories & Vibes', icon: Palette },
         ]).map(item => {
           const Icon = item.icon
           const active = view === item.id
@@ -908,6 +989,121 @@ export default function App() {
                 </motion.div>
               )}
 
+              {/* MEMORIES & VIBES */}
+              {view === 'memories' && (
+                <motion.div initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} className="space-y-6">
+                  <div>
+                    <h2 className="font-serif text-3xl sm:text-4xl font-semibold text-white tracking-tight">Memories &amp; Vibes <span className="text-pink-400">✨</span></h2>
+                    <p className="text-[13px] text-zinc-400 mt-1">Customize your shared room mood and revisit your favorite moments together.</p>
+                  </div>
+
+                  {/* Shared Mood Theme Switcher */}
+                  <section className="surface-elevated rounded-3xl p-5 space-y-3.5">
+                    <div className="flex items-center justify-between gap-2">
+                      <div>
+                        <h3 className="text-sm font-semibold text-white">Shared Room Mood</h3>
+                        <p className="text-xs text-zinc-400 mt-0.5">Changes the atmosphere live for both Shyam &amp; Penguin.</p>
+                      </div>
+                      <Palette size={16} className="text-pink-300" />
+                    </div>
+                    <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+                      {THEME_OPTIONS.map(t => {
+                        const active = room.theme === t.id
+                        return (
+                          <button
+                            key={t.id}
+                            type="button"
+                            onClick={() => room.changeTheme(t.id)}
+                            className={`flex items-center gap-2.5 p-3 rounded-2xl border transition cursor-pointer ${
+                              active
+                                ? 'border-pink-400/60 bg-white/[0.08] shadow-lg'
+                                : 'border-white/[0.07] bg-white/[0.025] hover:bg-white/[0.055]'
+                            }`}
+                          >
+                            <span className={`w-6 h-6 rounded-full bg-gradient-to-br ${t.swatch} shrink-0 ring-2 ${active ? 'ring-white/60' : 'ring-white/10'}`} />
+                            <span className="text-xs font-semibold text-white truncate">{t.label}</span>
+                          </button>
+                        )
+                      })}
+                    </div>
+                  </section>
+
+                  {/* Stats Summary */}
+                  <section className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+                    {([
+                      { label: 'Together Time', value: formatDurationLong(presence.totalTogetherSec), sub: 'Live synced clock' },
+                      { label: 'Shared Sessions', value: String(room.listeningSessions.length), sub: 'Recent hangouts' },
+                      { label: 'Messages Shared', value: String(room.messages.length), sub: 'Private room chat' },
+                      { label: 'Saved Memories', value: String(notedSongs.length), sub: 'Songs with notes' },
+                    ]).map(stat => (
+                      <div key={stat.label} className="surface-elevated rounded-2xl p-4">
+                        <p className="text-[11px] font-medium text-zinc-400">{stat.label}</p>
+                        <p className="text-xl font-bold text-white tabular-nums mt-1">{stat.value}</p>
+                        <p className="text-[10.5px] text-zinc-500 mt-0.5">{stat.sub}</p>
+                      </div>
+                    ))}
+                  </section>
+
+                  <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
+                    {/* Top Played */}
+                    <section className="surface-elevated rounded-3xl p-5 space-y-3">
+                      <h3 className="text-sm font-semibold text-white pb-2 border-b border-white/[0.06]">Top Played Together</h3>
+                      <div className="space-y-1.5">
+                        {topPlayedSongs.map((s, idx) => (
+                          <button
+                            key={s.id}
+                            type="button"
+                            onClick={() => room.playSong(s.id, topPlayedSongs.map(x => x.id))}
+                            className="w-full flex items-center gap-3 p-2 rounded-xl hover:bg-white/[0.05] text-left transition cursor-pointer"
+                          >
+                            <span className="w-5 text-xs font-mono tabular-nums text-pink-300 text-center">{idx + 1}</span>
+                            <Artwork song={s} size="xs" />
+                            <div className="min-w-0 flex-1">
+                              <p className="text-xs font-semibold text-white truncate">{s.title}</p>
+                              <p className="text-[10.5px] text-zinc-400 truncate">{s.artist}</p>
+                            </div>
+                            <span className="text-[11px] font-mono tabular-nums text-zinc-400 shrink-0">{s.playCount || 0} plays</span>
+                          </button>
+                        ))}
+                      </div>
+                    </section>
+
+                    {/* Memory Notes */}
+                    <section className="surface-elevated rounded-3xl p-5 space-y-3">
+                      <h3 className="text-sm font-semibold text-white pb-2 border-b border-white/[0.06]">Song Memory Notes ❤️</h3>
+                      {notedSongs.length === 0 ? (
+                        <p className="text-xs text-zinc-500 py-8 text-center">
+                          Tap <strong>+</strong> on any song → <strong>Edit / Memory / Lyrics</strong> to attach a sweet memory note.
+                        </p>
+                      ) : (
+                        <div className="space-y-2">
+                          {notedSongs.map(s => (
+                            <div key={s.id} className="p-3 rounded-2xl bg-white/[0.03] border border-white/[0.06] space-y-1.5">
+                              <div className="flex items-center gap-2.5">
+                                <Artwork song={s} size="xs" />
+                                <div className="min-w-0 flex-1">
+                                  <p className="text-xs font-semibold text-white truncate">{s.title}</p>
+                                  <p className="text-[10.5px] text-zinc-400 truncate">{s.artist}</p>
+                                </div>
+                                <button
+                                  type="button"
+                                  onClick={() => setEditingSong(s)}
+                                  className="p-1.5 rounded-lg text-zinc-500 hover:text-white cursor-pointer"
+                                  aria-label="Edit note"
+                                >
+                                  <Pencil size={12} />
+                                </button>
+                              </div>
+                              <p className="text-xs text-pink-100/90 italic leading-relaxed">&ldquo;{s.note}&rdquo;</p>
+                            </div>
+                          ))}
+                        </div>
+                      )}
+                    </section>
+                  </div>
+                </motion.div>
+              )}
+
               {/* PLAYLIST DETAIL */}
               {activePlaylist && (
                 <motion.div initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} className="space-y-5">
@@ -925,7 +1121,41 @@ export default function App() {
                         <p className="text-[10px] font-bold uppercase tracking-[0.16em] text-pink-300/90">
                           {activePlaylist.isSystem ? 'Shared Playlist' : 'Playlist'}
                         </p>
-                        <h2 className="font-serif text-2xl sm:text-4xl font-semibold text-white truncate mt-0.5">{activePlaylist.name}</h2>
+                        {editingPlName !== null && !activePlaylist.isSystem ? (
+                          <form
+                            onSubmit={async e => {
+                              e.preventDefault()
+                              const nextName = editingPlName.trim()
+                              setEditingPlName(null)
+                              if (nextName && nextName !== activePlaylist.name) {
+                                await room.updatePlaylist(activePlaylist.id, { name: nextName })
+                              }
+                            }}
+                            className="flex items-center gap-2 mt-1"
+                          >
+                            <input
+                              value={editingPlName}
+                              onChange={e => setEditingPlName(e.target.value)}
+                              autoFocus
+                              onBlur={() => setEditingPlName(null)}
+                              className="h-9 px-3 rounded-xl bg-white/[0.08] border border-pink-400/50 text-base sm:text-lg font-semibold text-white focus:outline-none"
+                            />
+                          </form>
+                        ) : (
+                          <div className="flex items-center gap-2 min-w-0">
+                            <h2 className="font-serif text-2xl sm:text-4xl font-semibold text-white truncate mt-0.5">{activePlaylist.name}</h2>
+                            {!activePlaylist.isSystem && (
+                              <button
+                                type="button"
+                                onClick={() => setEditingPlName(activePlaylist.name)}
+                                className="p-1.5 rounded-lg text-zinc-400 hover:text-white hover:bg-white/10 cursor-pointer shrink-0"
+                                aria-label="Rename playlist"
+                              >
+                                <Pencil size={14} />
+                              </button>
+                            )}
+                          </div>
+                        )}
                         <p className="text-xs text-zinc-400 mt-1 tabular-nums">
                           {activePlaylist.songIds.length} songs{playlistDurationSec > 0 ? ` · ${formatDurationLong(playlistDurationSec)}` : ''}
                           {activePlaylist.description ? ` · ${activePlaylist.description}` : ''}
@@ -976,19 +1206,65 @@ export default function App() {
           </div>
         </main>
 
-        {/* Desktop Right Chat Dock */}
-        <aside className="hidden lg:flex w-[320px] xl:w-[344px] shrink-0 border-l border-white/[0.065] bg-[#07050e]/75 backdrop-blur-xl flex-col min-h-0">
-          <ChatPanel
-            me={room.me}
-            partner={partnerUser}
-            partnerPresence={partnerPresence}
-            messages={room.messages}
-            typing={room.partnerTyping}
-            open={true}
-            onSend={room.sendChat}
-            onTyping={room.sendTyping}
-            onMarkRead={room.markMessagesRead}
-          />
+        {/* Desktop Right Dock: Chat & Shared Queue Tabs */}
+        <aside className="hidden lg:flex w-[320px] xl:w-[348px] shrink-0 border-l border-white/[0.065] bg-[#07050e]/75 backdrop-blur-xl flex-col min-h-0">
+          <div className="px-3 pt-2.5 pb-1.5 border-b border-white/[0.055] flex gap-1 shrink-0">
+            <button
+              type="button"
+              onClick={() => setDockTab('chat')}
+              className={`flex-1 h-8 rounded-lg text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition cursor-pointer ${
+                dockTab === 'chat' ? 'bg-white/[0.1] text-white' : 'text-zinc-500 hover:text-zinc-200'
+              }`}
+            >
+              <MessageCircle size={13} /> Chat
+              {unreadChatCount > 0 && dockTab !== 'chat' && (
+                <span className="min-w-4 h-4 px-1 rounded-full bg-pink-500 text-[9px] font-bold text-white flex items-center justify-center">
+                  {unreadChatCount}
+                </span>
+              )}
+            </button>
+            <button
+              type="button"
+              onClick={() => setDockTab('queue')}
+              className={`flex-1 h-8 rounded-lg text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition cursor-pointer ${
+                dockTab === 'queue' ? 'bg-white/[0.1] text-white' : 'text-zinc-500 hover:text-zinc-200'
+              }`}
+            >
+              <ListMusic size={13} /> Queue
+            </button>
+          </div>
+          <div className="flex-1 min-h-0 flex flex-col">
+            {dockTab === 'chat' ? (
+              <ChatPanel
+                me={room.me}
+                partner={partnerUser}
+                partnerPresence={partnerPresence}
+                messages={room.messages}
+                songs={room.songs}
+                currentSong={room.currentSong}
+                currentTime={room.currentTime}
+                typing={room.partnerTyping}
+                open={dockTab === 'chat'}
+                onSend={room.sendChat}
+                onReact={room.reactToMessage}
+                onPlaySharedSong={(songId, pos) => {
+                  room.playSong(songId, room.songs.map(s => s.id))
+                  if (typeof pos === 'number' && pos > 0) window.setTimeout(() => room.seekTo(pos), 450)
+                }}
+                onTyping={room.sendTyping}
+                onMarkRead={room.markMessagesRead}
+              />
+            ) : (
+              <QueuePanel
+                songs={room.songs}
+                playback={room.playback}
+                onPlaySong={(songId, q) => room.playSong(songId, q)}
+                onTogglePlay={room.togglePlay}
+                onMove={room.moveInQueue}
+                onRemove={room.removeFromQueue}
+              />
+            )}
+          </div>
         </aside>
 
         {/* Mobile Chat Slide-Over Drawer */}
@@ -1008,10 +1284,19 @@ export default function App() {
                   partner={partnerUser}
                   partnerPresence={partnerPresence}
                   messages={room.messages}
+                  songs={room.songs}
+                  currentSong={room.currentSong}
+                  currentTime={room.currentTime}
                   typing={room.partnerTyping}
                   open={chatOpenMobile}
                   onClose={() => setChatOpenMobile(false)}
                   onSend={room.sendChat}
+                  onReact={room.reactToMessage}
+                  onPlaySharedSong={(songId, pos) => {
+                    room.playSong(songId, room.songs.map(s => s.id))
+                    setChatOpenMobile(false)
+                    if (typeof pos === 'number' && pos > 0) window.setTimeout(() => room.seekTo(pos), 450)
+                  }}
                   onTyping={room.sendTyping}
                   onMarkRead={room.markMessagesRead}
                 />
@@ -1036,6 +1321,10 @@ export default function App() {
         audioBlocked={room.audioBlocked}
         expanded={playerExpanded}
         unreadChat={unreadChatCount}
+        sleepMode={room.sleepMode}
+        sleepRemainingSec={room.sleepRemainingSec}
+        onSetSleepTimer={room.setSleepTimer}
+        onEditSong={song => { setPlayerExpanded(false); setEditingSong(song) }}
         onSetExpanded={setPlayerExpanded}
         onTogglePlay={room.togglePlay}
         onPrev={room.prevTrack}
@@ -1115,6 +1404,28 @@ export default function App() {
                 </button>
               </div>
               <div className="space-y-1 max-h-[50dvh] overflow-y-auto">
+                <button
+                  type="button"
+                  onClick={() => { setPlaylistMenuSongId(null); room.playNext(playlistMenuSong.id) }}
+                  className="w-full h-11 px-3 rounded-xl bg-white/[0.04] active:bg-white/[0.09] flex items-center gap-2.5 text-sm text-zinc-100 cursor-pointer"
+                >
+                  <Play size={15} className="text-pink-400" /> Play Next
+                </button>
+                <button
+                  type="button"
+                  onClick={() => { setPlaylistMenuSongId(null); room.addToQueue(playlistMenuSong.id) }}
+                  className="w-full h-11 px-3 rounded-xl bg-white/[0.04] active:bg-white/[0.09] flex items-center gap-2.5 text-sm text-zinc-100 cursor-pointer"
+                >
+                  <ListMusic size={15} className="text-violet-300" /> Add to Queue
+                </button>
+                <button
+                  type="button"
+                  onClick={() => { setPlaylistMenuSongId(null); setEditingSong(playlistMenuSong) }}
+                  className="w-full h-11 px-3 rounded-xl bg-white/[0.04] active:bg-white/[0.09] flex items-center gap-2.5 text-sm text-zinc-100 cursor-pointer"
+                >
+                  <Pencil size={15} className="text-zinc-300" /> Edit / Memory / Lyrics
+                </button>
+                <div className="my-2 border-t border-white/[0.07]" />
                 {room.playlists.map(pl => {
                   const has = pl.songIds.includes(playlistMenuSong.id)
                   return (
@@ -1156,6 +1467,15 @@ export default function App() {
           user={meUser}
           onSave={room.updateProfile}
           onClose={() => setShowProfile(false)}
+        />
+      )}
+
+      {editingSong && (
+        <SongDetailModal
+          song={editingSong}
+          onSave={room.updateSong}
+          onDelete={room.deleteSong}
+          onClose={() => setEditingSong(null)}
         />
       )}
 

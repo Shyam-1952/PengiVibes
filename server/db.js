@@ -76,6 +76,7 @@ function defaultState() {
     listeningSessions: [],
     totalTogetherSec: 0,
     recentSongIds: [],
+    theme: 'aurora',
     stateUpdatedAt: 0,
     _seededOurSongs: false,
     _songMeta: {},
@@ -118,6 +119,7 @@ export class LocalDatabase {
         listeningSessions: Array.isArray(parsed.listeningSessions) ? parsed.listeningSessions : [],
         recentSongIds: Array.isArray(parsed.recentSongIds) ? parsed.recentSongIds : [],
         totalTogetherSec: Number(parsed.totalTogetherSec) || 0,
+        theme: ['aurora', 'rose', 'ocean', 'sunset'].includes(parsed.theme) ? parsed.theme : 'aurora',
         stateUpdatedAt: Number(parsed.stateUpdatedAt) || 0,
         _seededOurSongs: Boolean(parsed._seededOurSongs),
         _songMeta: parsed._songMeta && typeof parsed._songMeta === 'object' ? parsed._songMeta : {},
@@ -179,6 +181,12 @@ export class LocalDatabase {
         lastPlayedAt: song.lastPlayedAt ?? meta[song.id]?.lastPlayedAt ?? null,
         accentFrom: song.accentFrom || meta[song.id]?.accentFrom || null,
         accentTo: song.accentTo || meta[song.id]?.accentTo || null,
+        note: typeof song.note === 'string' ? song.note : (meta[song.id]?.note || ''),
+        lyrics: typeof song.lyrics === 'string' ? song.lyrics : (meta[song.id]?.lyrics || ''),
+        titleOverride: song.titleOverride ?? meta[song.id]?.titleOverride,
+        artistOverride: song.artistOverride ?? meta[song.id]?.artistOverride,
+        albumOverride: song.albumOverride ?? meta[song.id]?.albumOverride,
+        categoryOverride: song.categoryOverride ?? meta[song.id]?.categoryOverride,
       }
     }
     this.state._songMeta = meta
@@ -212,6 +220,9 @@ export class LocalDatabase {
     if (Array.isArray(remote.recentSongIds)) {
       this.state.recentSongIds = remote.recentSongIds.slice(0, 12)
     }
+    if (['aurora', 'rose', 'ocean', 'sunset'].includes(remote.theme)) {
+      this.state.theme = remote.theme
+    }
     if (remote.playback && typeof remote.playback === 'object') {
       this.state.playback = {
         ...def.playback,
@@ -235,14 +246,28 @@ export class LocalDatabase {
     const savedMeta = this.state._songMeta || {}
     const next = incomingSongs.map(song => {
       const prev = existingById.get(song.id) || savedMeta[song.id]
-      const [accentFrom, accentTo] = paletteForSeed(song.title + song.artist)
+      const title = prev?.titleOverride || song.title
+      const artist = prev?.artistOverride || song.artist
+      const album = prev?.albumOverride || song.album
+      const category = prev?.categoryOverride || song.category
+      const [accentFrom, accentTo] = paletteForSeed(title + artist)
       return {
         ...song,
+        title,
+        artist,
+        album,
+        category,
         durationSec: song.durationSec ?? prev?.durationSec ?? null,
         playCount: prev?.playCount ?? 0,
         lastPlayedAt: prev?.lastPlayedAt ?? null,
         accentFrom: prev?.accentFrom || accentFrom,
         accentTo: prev?.accentTo || accentTo,
+        note: typeof prev?.note === 'string' ? prev.note : '',
+        lyrics: typeof prev?.lyrics === 'string' ? prev.lyrics : '',
+        titleOverride: prev?.titleOverride,
+        artistOverride: prev?.artistOverride,
+        albumOverride: prev?.albumOverride,
+        categoryOverride: prev?.categoryOverride,
       }
     })
     const incomingIds = new Set(next.map(s => s.id))
@@ -374,7 +399,72 @@ export class LocalDatabase {
     return pl
   }
 
-  appendMessage({ senderId, recipientId, body, delivered }) {
+  updateSong(songId, patch) {
+    const song = this.state.songs.find(s => s.id === songId)
+    if (!song) return null
+    if (typeof patch.title === 'string' && patch.title.trim()) {
+      song.title = patch.title.trim().slice(0, 80)
+      song.titleOverride = song.title
+    }
+    if (typeof patch.artist === 'string' && patch.artist.trim()) {
+      song.artist = patch.artist.trim().slice(0, 80)
+      song.artistOverride = song.artist
+    }
+    if (typeof patch.album === 'string') {
+      song.album = patch.album.trim().slice(0, 80) || 'PengiVibes Collection'
+      song.albumOverride = song.album
+    }
+    if (typeof patch.category === 'string' && patch.category.trim()) {
+      song.category = patch.category.trim().slice(0, 40)
+      song.categoryOverride = song.category
+    }
+    if (typeof patch.note === 'string') {
+      song.note = patch.note.trim().slice(0, 400)
+    }
+    if (typeof patch.lyrics === 'string') {
+      song.lyrics = patch.lyrics.replace(/\r\n/g, '\n').slice(0, 20000)
+    }
+    const [accentFrom, accentTo] = paletteForSeed(song.title + song.artist)
+    song.accentFrom = accentFrom
+    song.accentTo = accentTo
+    this.captureSongMeta()
+    this.markStateChanged()
+    this.scheduleSave()
+    return song
+  }
+
+  removeSong(songId) {
+    const exists = this.state.songs.some(s => s.id === songId)
+    if (!exists) return false
+    this.state.songs = this.state.songs.filter(s => s.id !== songId)
+    if (this.state._songMeta) delete this.state._songMeta[songId]
+    this.state.playback.queueSongIds = this.state.playback.queueSongIds.filter(id => id !== songId)
+    if (this.state.playback.songId === songId) {
+      this.state.playback.songId = this.state.songs[0]?.id || null
+      this.state.playback.isPlaying = false
+      this.state.playback.positionSec = 0
+      this.state.playback.positionUpdatedAt = Date.now()
+    }
+    this.state.favorites.Shyam = this.state.favorites.Shyam.filter(id => id !== songId)
+    this.state.favorites.Penguin = this.state.favorites.Penguin.filter(id => id !== songId)
+    this.state.recentSongIds = this.state.recentSongIds.filter(id => id !== songId)
+    for (const pl of this.state.playlists) {
+      pl.songIds = (pl.songIds || []).filter(id => id !== songId)
+    }
+    this.markStateChanged()
+    this.scheduleSave()
+    return true
+  }
+
+  setTheme(theme) {
+    if (!['aurora', 'rose', 'ocean', 'sunset'].includes(theme)) return null
+    this.state.theme = theme
+    this.markStateChanged()
+    this.scheduleSave()
+    return theme
+  }
+
+  appendMessage({ senderId, recipientId, body, delivered, sharedSongId, sharedPositionSec }) {
     const now = Date.now()
     const msg = {
       id: crypto.randomUUID(),
@@ -384,12 +474,30 @@ export class LocalDatabase {
       createdAt: now,
       deliveredAt: delivered ? now : null,
       readAt: null,
+      reactions: {},
+      ...(typeof sharedSongId === 'string' && sharedSongId ? { sharedSongId } : {}),
+      ...(typeof sharedPositionSec === 'number' && Number.isFinite(sharedPositionSec) ? { sharedPositionSec: Math.max(0, Math.round(sharedPositionSec)) } : {}),
     }
     this.state.messages.push(msg)
     if (this.state.messages.length > 2000) {
       this.state.messages = this.state.messages.slice(-2000)
     }
     this.markStateChanged(now)
+    this.scheduleSave()
+    return msg
+  }
+
+  toggleMessageReaction(messageId, userId, emoji) {
+    const msg = this.state.messages.find(m => m.id === messageId)
+    if (!msg) return null
+    if (!msg.reactions || typeof msg.reactions !== 'object') msg.reactions = {}
+    const clean = String(emoji || '').trim().slice(0, 8)
+    if (!clean || msg.reactions[userId] === clean) {
+      delete msg.reactions[userId]
+    } else {
+      msg.reactions[userId] = clean
+    }
+    this.markStateChanged()
     this.scheduleSave()
     return msg
   }

@@ -241,6 +241,8 @@ function decorateSongForUser(song, userId) {
     playCount: song.playCount || 0,
     lastPlayedAt: song.lastPlayedAt || null,
     addedBy: song.addedBy || 'Shyam',
+    note: song.note || '',
+    lyrics: song.lyrics || '',
     streamToken: createStreamToken(userId, song.id),
   }
 }
@@ -256,6 +258,8 @@ function buildBootstrap(userId) {
     playback: computePlaybackSnapshot(),
     recentSongIds: db.state.recentSongIds,
     messages: db.state.messages.slice(-150),
+    listeningSessions: db.state.listeningSessions.slice(-50),
+    theme: db.state.theme || 'aurora',
     driveEnabled: drive.isEnabled(),
     mode: drive.isEnabled() ? 'drive' : 'sample',
   }
@@ -366,6 +370,7 @@ function serializeStateForDrive() {
     listeningSessions: db.state.listeningSessions.slice(-500),
     totalTogetherSec: db.state.totalTogetherSec,
     recentSongIds: db.state.recentSongIds,
+    theme: db.state.theme || 'aurora',
     playback: {
       ...db.state.playback,
       isPlaying: false,
@@ -777,6 +782,57 @@ const server = http.createServer(async (req, res) => {
       return
     }
 
+    if (req.method === 'PATCH' && pathname.match(/^\/api\/songs\/[^/]+$/)) {
+      const songId = decodeURIComponent(pathname.slice('/api/songs/'.length))
+      const body = await readJson(req, res, 128 * 1024)
+      if (!body) return
+      const existing = db.state.songs.find(s => s.id === songId)
+      if (!existing) { sendJson(res, 404, { error: 'Song not found' }); return }
+      const updated = db.updateSong(songId, body)
+      if (existing.source === 'drive' && existing.driveFileId && drive.isEnabled() && (body.title !== undefined || body.artist !== undefined || body.album !== undefined || body.category !== undefined)) {
+        drive.updateSongMetadata(existing.driveFileId, {
+          title: updated.title,
+          artist: updated.artist,
+          album: updated.album,
+          category: updated.category,
+        }).catch(err => console.warn('Could not sync Drive appProperties:', err.message))
+      }
+      scheduleStateDriveSave()
+      broadcastSongs()
+      sendJson(res, 200, { ok: true, song: decorateSongForUser(updated, userId) })
+      return
+    }
+
+    if (req.method === 'DELETE' && pathname.match(/^\/api\/songs\/[^/]+$/)) {
+      const songId = decodeURIComponent(pathname.slice('/api/songs/'.length))
+      const existing = db.state.songs.find(s => s.id === songId)
+      if (!existing) { sendJson(res, 404, { error: 'Song not found' }); return }
+      if (existing.source !== 'drive') {
+        sendJson(res, 403, { error: 'Built-in sample tracks cannot be deleted.' }); return
+      }
+      if (existing.driveFileId && drive.isEnabled()) {
+        try { await drive.trashSong(existing.driveFileId) }
+        catch (err) { sendJson(res, 502, { error: err.message || 'Could not delete file from Google Drive' }); return }
+      }
+      db.removeSong(songId)
+      scheduleStateDriveSave()
+      broadcastSongs()
+      broadcastAll({ type: 'playback_sync', playback: computePlaybackSnapshot(), actor: userId, action: 'queue_update', trackChanged: false, recentSongIds: db.state.recentSongIds })
+      sendJson(res, 200, { ok: true })
+      return
+    }
+
+    if (req.method === 'POST' && pathname === '/api/theme') {
+      const body = await readJson(req, res)
+      if (!body) return
+      const theme = db.setTheme(body.theme)
+      if (!theme) { sendJson(res, 400, { error: 'Invalid theme' }); return }
+      scheduleStateDriveSave()
+      broadcastAll({ type: 'theme_updated', theme, by: userId })
+      sendJson(res, 200, { ok: true, theme })
+      return
+    }
+
     if (req.method === 'POST' && pathname === '/api/favorites/toggle') {
       const body = await readJson(req, res)
       if (!body) return
@@ -1032,6 +1088,30 @@ wss.on('connection', ws => {
         pb.shuffle = Boolean(msg.shuffle)
       } else if (action === 'repeat' && ['off', 'all', 'one'].includes(msg.repeatMode)) {
         pb.repeatMode = msg.repeatMode
+      } else if (action === 'play_next' && typeof msg.songId === 'string') {
+        if (!db.state.songs.some(s => s.id === msg.songId)) return
+        const baseQ = pb.queueSongIds.length ? [...pb.queueSongIds] : db.state.songs.map(s => s.id)
+        const filtered = baseQ.filter(id => id !== msg.songId)
+        const curIdx = filtered.indexOf(pb.songId)
+        filtered.splice(curIdx >= 0 ? curIdx + 1 : 0, 0, msg.songId)
+        pb.queueSongIds = filtered
+      } else if (action === 'queue_add' && typeof msg.songId === 'string') {
+        if (!db.state.songs.some(s => s.id === msg.songId)) return
+        const baseQ = pb.queueSongIds.length ? [...pb.queueSongIds] : db.state.songs.map(s => s.id)
+        if (!baseQ.includes(msg.songId)) baseQ.push(msg.songId)
+        pb.queueSongIds = baseQ
+      } else if (action === 'queue_remove' && typeof msg.songId === 'string') {
+        if (msg.songId === pb.songId) return
+        pb.queueSongIds = pb.queueSongIds.filter(id => id !== msg.songId)
+      } else if (action === 'queue_move' && typeof msg.songId === 'string' && (msg.dir === -1 || msg.dir === 1)) {
+        const baseQ = pb.queueSongIds.length ? [...pb.queueSongIds] : db.state.songs.map(s => s.id)
+        const idx = baseQ.indexOf(msg.songId)
+        const target = idx + msg.dir
+        if (idx < 0 || target < 0 || target >= baseQ.length) return
+        const tmp = baseQ[idx]
+        baseQ[idx] = baseQ[target]
+        baseQ[target] = tmp
+        pb.queueSongIds = baseQ
       } else if (action === 'ended') {
         // Ignore duplicate 'ended' events emitted by both users simultaneously
         if (typeof msg.seq === 'number' && msg.seq !== pb.seq) return
@@ -1070,12 +1150,29 @@ wss.on('connection', ws => {
 
     if (msg.type === 'chat_send') {
       const text = String(msg.body || '').trim()
-      if (!text) return
+      const sharedSongId = typeof msg.sharedSongId === 'string' && db.state.songs.some(s => s.id === msg.sharedSongId) ? msg.sharedSongId : undefined
+      if (!text && !sharedSongId) return
       const partner = partnerOf(userId)
       const partnerOnline = Boolean(usersSockets.get(partner)?.size)
-      const entry = db.appendMessage({ senderId: userId, recipientId: partner, body: text, delivered: partnerOnline })
+      const entry = db.appendMessage({
+        senderId: userId,
+        recipientId: partner,
+        body: text || 'Listen to this track ❤️',
+        delivered: partnerOnline,
+        sharedSongId,
+        sharedPositionSec: typeof msg.sharedPositionSec === 'number' ? msg.sharedPositionSec : undefined,
+      })
       scheduleStateDriveSave()
       broadcastAll({ type: 'chat_message', message: entry })
+      return
+    }
+
+    if (msg.type === 'chat_react' && typeof msg.messageId === 'string') {
+      const updated = db.toggleMessageReaction(msg.messageId, userId, msg.emoji)
+      if (updated) {
+        scheduleStateDriveSave()
+        broadcastAll({ type: 'chat_reaction', messageId: updated.id, reactions: updated.reactions || {} })
+      }
       return
     }
 
