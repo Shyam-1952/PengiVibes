@@ -41,8 +41,13 @@ export function ProfileModal({
   }
 
   return (
-    <div className="fixed inset-0 z-50 bg-black/65 backdrop-blur-sm flex items-center justify-center p-4" onClick={e => { if (e.target === e.currentTarget) onClose() }}>
-      <motion.div initial={{ opacity: 0, scale: 0.95 }} animate={{ opacity: 1, scale: 1 }} className="w-full max-w-md glass-panel rounded-3xl p-6">
+    <div className="fixed inset-0 z-50 bg-black/65 backdrop-blur-sm flex items-end sm:items-center justify-center sm:p-4" onClick={e => { if (e.target === e.currentTarget) onClose() }}>
+      <motion.div
+        initial={{ opacity: 0, y: 24, scale: 0.98 }}
+        animate={{ opacity: 1, y: 0, scale: 1 }}
+        className="w-full max-w-md glass-panel rounded-t-[28px] sm:rounded-3xl p-5 sm:p-6 pb-[max(1.25rem,env(safe-area-inset-bottom))] sm:pb-6 max-h-[92dvh] overflow-y-auto"
+      >
+        <div className="w-10 h-1 rounded-full bg-white/20 mx-auto mb-4 sm:hidden" />
         <div className="flex items-center justify-between mb-5">
           <h3 className="text-lg font-semibold text-white">Your Profile</h3>
           <button type="button" onClick={onClose} className="p-1.5 rounded-lg hover:bg-white/10 text-zinc-400 cursor-pointer"><X size={18} /></button>
@@ -71,13 +76,13 @@ export function ProfileModal({
             </div>
           </div>
 
-          <input value={displayName} onChange={e => setDisplayName(e.target.value)} maxLength={28} placeholder="Display name" className="w-full h-10 px-3.5 rounded-xl bg-white/[0.05] border border-white/10 text-sm text-white focus:outline-none focus:border-pink-400/60" />
-          <input value={bio} onChange={e => setBio(e.target.value)} maxLength={100} placeholder="Short mood / bio" className="w-full h-10 px-3.5 rounded-xl bg-white/[0.05] border border-white/10 text-sm text-white focus:outline-none focus:border-pink-400/60" />
+          <input value={displayName} onChange={e => setDisplayName(e.target.value)} maxLength={28} placeholder="Display name" className="w-full h-11 sm:h-10 px-3.5 rounded-xl bg-white/[0.05] border border-white/10 text-base sm:text-sm text-white focus:outline-none focus:border-pink-400/60" />
+          <input value={bio} onChange={e => setBio(e.target.value)} maxLength={100} placeholder="Short mood / bio" className="w-full h-11 sm:h-10 px-3.5 rounded-xl bg-white/[0.05] border border-white/10 text-base sm:text-sm text-white focus:outline-none focus:border-pink-400/60" />
 
           <div className="pt-3 border-t border-white/10 space-y-2.5">
             <p className="text-[11px] font-semibold uppercase tracking-wider text-zinc-400">Change password (optional)</p>
-            <input type="password" value={currentPassword} onChange={e => setCurrentPassword(e.target.value)} placeholder="Current password" className="w-full h-10 px-3.5 rounded-xl bg-white/[0.05] border border-white/10 text-sm text-white focus:outline-none focus:border-pink-400/60" />
-            <input type="password" value={newPassword} onChange={e => setNewPassword(e.target.value)} placeholder="New password (min 6 chars)" className="w-full h-10 px-3.5 rounded-xl bg-white/[0.05] border border-white/10 text-sm text-white focus:outline-none focus:border-pink-400/60" />
+            <input type="password" value={currentPassword} onChange={e => setCurrentPassword(e.target.value)} placeholder="Current password" className="w-full h-11 sm:h-10 px-3.5 rounded-xl bg-white/[0.05] border border-white/10 text-base sm:text-sm text-white focus:outline-none focus:border-pink-400/60" />
+            <input type="password" value={newPassword} onChange={e => setNewPassword(e.target.value)} placeholder="New password (min 6 chars)" className="w-full h-11 sm:h-10 px-3.5 rounded-xl bg-white/[0.05] border border-white/10 text-base sm:text-sm text-white focus:outline-none focus:border-pink-400/60" />
           </div>
 
           {err && <p className="text-xs text-rose-300 bg-rose-500/10 border border-rose-400/25 rounded-xl px-3 py-2">{err}</p>}

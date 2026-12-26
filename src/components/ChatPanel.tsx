@@ -55,7 +55,7 @@ export function ChatPanel({
   return (
     <div className="flex flex-col h-full min-h-0">
       {/* Header */}
-      <div className="h-[64px] px-4 border-b border-white/[0.065] flex items-center justify-between gap-3 shrink-0">
+      <div className="min-h-[60px] sm:h-[64px] pt-[env(safe-area-inset-top)] px-4 border-b border-white/[0.065] flex items-center justify-between gap-3 shrink-0">
         <div className="flex items-center gap-3 min-w-0">
           <Avatar user={partner} size="sm" online={partnerPresence.online} inRoom={partnerPresence.inRoom} />
           <div className="min-w-0">
@@ -169,7 +169,7 @@ export function ChatPanel({
       </div>
 
       {/* Composer */}
-      <div className="p-3 border-t border-white/[0.065] relative shrink-0">
+      <div className="p-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] border-t border-white/[0.065] relative shrink-0">
         <AnimatePresence>
           {showEmoji && (
             <motion.div
@@ -214,7 +214,7 @@ export function ChatPanel({
               onTyping(Boolean(e.target.value.trim()))
             }}
             placeholder={`Message ${partner.displayName}…`}
-            className="flex-1 h-8 px-1.5 bg-transparent text-[13px] text-white placeholder-zinc-500 focus:outline-none min-w-0"
+            className="flex-1 h-9 sm:h-8 px-1.5 bg-transparent text-base sm:text-[13px] text-white placeholder-zinc-500 focus:outline-none min-w-0"
           />
           <button
             type="submit"

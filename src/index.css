@@ -19,12 +19,23 @@
 
 html, body, #root {
   height: 100%;
+  min-height: 100dvh;
   margin: 0;
   background-color: var(--bg-obsidian);
   color: #f4f2fc;
   font-family: var(--font-sans);
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
+  -webkit-tap-highlight-color: transparent;
+  overscroll-behavior-y: none;
+}
+
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
 }
 
 .tabular-nums {

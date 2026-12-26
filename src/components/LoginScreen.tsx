@@ -27,7 +27,7 @@ export function LoginScreen({
   }
 
   return (
-    <div className="min-h-screen aurora-bg flex items-center justify-center p-5 relative overflow-hidden">
+    <div className="min-h-[100dvh] aurora-bg flex items-center justify-center p-4 sm:p-5 py-[max(1.25rem,env(safe-area-inset-top))] relative overflow-hidden">
       {/* Ambient floating color orbs */}
       <motion.div
         animate={{ y: [0, -22, 0], x: [0, 14, 0], scale: [1, 1.06, 1] }}
@@ -44,7 +44,7 @@ export function LoginScreen({
         initial={{ opacity: 0, y: 18, scale: 0.985 }}
         animate={{ opacity: 1, y: 0, scale: 1 }}
         transition={{ duration: 0.45, ease: [0.22, 1, 0.36, 1] }}
-        className="relative z-10 w-full max-w-[420px] glass-panel rounded-[28px] p-7 sm:p-9"
+        className="relative z-10 w-full max-w-[420px] glass-panel rounded-[26px] sm:rounded-[28px] p-6 sm:p-9"
       >
         <div className="flex flex-col items-center text-center mb-8">
           <div className="relative mb-5">
@@ -114,7 +114,7 @@ export function LoginScreen({
                 placeholder={`Enter ${username}'s password`}
                 autoComplete="current-password"
                 autoFocus
-                className="w-full h-12 pl-4 pr-11 rounded-xl bg-white/[0.04] border border-white/[0.09] text-sm text-white placeholder-zinc-500 focus:outline-none focus:bg-white/[0.06] focus:border-pink-400/65 focus:ring-2 focus:ring-pink-500/18 transition"
+                className="w-full h-12 pl-4 pr-11 rounded-xl bg-white/[0.04] border border-white/[0.09] text-base sm:text-sm text-white placeholder-zinc-500 focus:outline-none focus:bg-white/[0.06] focus:border-pink-400/65 focus:ring-2 focus:ring-pink-500/18 transition"
               />
               <button
                 type="button"

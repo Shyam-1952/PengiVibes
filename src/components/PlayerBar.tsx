@@ -93,7 +93,7 @@ export function PlayerBar({
             animate={{ opacity: 1, y: 0 }}
             exit={{ opacity: 0, y: '100%' }}
             transition={{ type: 'spring', damping: 30, stiffness: 280 }}
-            className="fixed inset-0 z-40 flex flex-col p-5 sm:p-8 overflow-y-auto bg-[#06050c]"
+            className="fixed inset-0 z-40 flex flex-col px-5 pt-[max(1.25rem,env(safe-area-inset-top))] pb-[max(1.5rem,env(safe-area-inset-bottom))] sm:p-8 overflow-y-auto bg-[#06050c] min-h-[100dvh]"
           >
             {/* Dynamic song-tinted atmospheric backdrop */}
             <div
@@ -132,35 +132,35 @@ export function PlayerBar({
               </button>
             </div>
 
-            <div className="relative z-10 flex-1 flex flex-col items-center justify-center max-w-lg w-full mx-auto py-8 gap-6">
+            <div className="relative z-10 flex-1 flex flex-col items-center justify-center max-w-lg w-full mx-auto py-4 sm:py-8 gap-4 sm:gap-6">
               {/* Dual synced avatars */}
               <div className="flex items-center -space-x-2.5">
-                <Avatar user={users.Shyam} size="md" online={presence.Shyam.online} inRoom={presence.Shyam.inRoom} glow={presence.listeningTogether} />
-                <div className="relative z-10 w-7 h-7 rounded-full bg-gradient-to-br from-pink-500 to-rose-500 flex items-center justify-center shadow-[0_0_20px_rgba(244,114,182,0.75)] ring-2 ring-[#07050f]">
-                  <Heart size={12} className="text-white fill-white" />
+                <Avatar user={users.Shyam} size="sm" online={presence.Shyam.online} inRoom={presence.Shyam.inRoom} glow={presence.listeningTogether} />
+                <div className="relative z-10 w-6 h-6 rounded-full bg-gradient-to-br from-pink-500 to-rose-500 flex items-center justify-center shadow-[0_0_20px_rgba(244,114,182,0.75)] ring-2 ring-[#07050f]">
+                  <Heart size={11} className="text-white fill-white" />
                 </div>
-                <Avatar user={users.Penguin} size="md" online={presence.Penguin.online} inRoom={presence.Penguin.inRoom} glow={presence.listeningTogether} />
+                <Avatar user={users.Penguin} size="sm" online={presence.Penguin.online} inRoom={presence.Penguin.inRoom} glow={presence.listeningTogether} />
               </div>
 
               {/* Hero artwork */}
-              <div className="relative my-1">
+              <div className="relative my-0.5 sm:my-1">
                 <div
-                  className="pointer-events-none absolute -inset-8 rounded-full blur-3xl opacity-70 transition-all duration-1000"
+                  className="pointer-events-none absolute -inset-7 sm:-inset-8 rounded-full blur-3xl opacity-70 transition-all duration-1000"
                   style={{ background: `linear-gradient(135deg, ${accentFrom}66, ${accentTo}66)` }}
                 />
-                <Artwork song={song} size="xl" spinning={playback.isPlaying} vinyl={Boolean(playback.isPlaying)} className="relative" />
+                <Artwork song={song} size="xl" spinning={playback.isPlaying} vinyl={Boolean(playback.isPlaying)} className="relative !w-52 !h-52 sm:!w-72 sm:!h-72" />
               </div>
 
               <div className="text-center w-full px-2">
                 <h2 className="font-serif text-2xl sm:text-4xl font-semibold text-white tracking-tight truncate">
                   {song?.title || 'Select a song to start'}
                 </h2>
-                <p className="text-sm text-zinc-300/80 mt-1.5 truncate">
+                <p className="text-[13px] sm:text-sm text-zinc-300/80 mt-1 sm:mt-1.5 truncate">
                   {song ? `${song.artist} · ${song.album}` : 'Your synchronized queue is ready'}
                 </p>
               </div>
 
-              <Visualizer levels={visualizerLevels} playing={playback.isPlaying} bars={30} height={46} className="w-full max-w-sm" />
+              <Visualizer levels={visualizerLevels} playing={playback.isPlaying} bars={26} height={38} className="w-full max-w-sm" />
 
               {/* Filled seek bar */}
               <div className="w-full space-y-1.5">
@@ -224,13 +224,114 @@ export function PlayerBar({
                   {playback.repeatMode === 'one' ? <Repeat1 size={19} /> : <Repeat size={19} />}
                 </button>
               </div>
+
+              {/* Mobile quick actions strip */}
+              <div className="flex sm:hidden items-center justify-center gap-3 pt-1 w-full">
+                <button
+                  type="button"
+                  onClick={onToggleFav}
+                  disabled={!song}
+                  className={`flex-1 h-10 rounded-xl glass-btn text-xs font-semibold inline-flex items-center justify-center gap-1.5 disabled:opacity-40 cursor-pointer ${isFav ? 'text-pink-300' : 'text-zinc-200'}`}
+                >
+                  <Heart size={14} className={isFav ? 'fill-pink-400 text-pink-400' : ''} />
+                  {isFav ? 'Favorited' : 'Favorite'}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => { onSetExpanded(false); onToggleChat() }}
+                  className="relative flex-1 h-10 rounded-xl glass-btn text-xs font-semibold text-zinc-200 inline-flex items-center justify-center gap-1.5 cursor-pointer"
+                >
+                  <MessageCircle size={14} />
+                  Chat
+                  {unreadChat > 0 && (
+                    <span className="min-w-4 h-4 px-1 rounded-full bg-pink-500 text-[10px] font-bold text-white flex items-center justify-center">
+                      {unreadChat}
+                    </span>
+                  )}
+                </button>
+              </div>
             </div>
           </motion.div>
         )}
       </AnimatePresence>
 
-      {/* Persistent Bottom Player Dock */}
-      <footer className="relative z-30 bg-[#090712]/90 backdrop-blur-2xl border-t border-white/[0.07] shrink-0 pb-[env(safe-area-inset-bottom)]">
+      {/* Mobile Floating Mini-Player Pill (< md) */}
+      <div className="md:hidden relative z-30 px-2.5 pb-1.5 pt-1 shrink-0">
+        {audioBlocked && playback.isPlaying && (
+          <button
+            type="button"
+            onClick={onUnlockAudio}
+            className="w-full mb-1.5 py-2 px-3 rounded-xl bg-gradient-to-r from-violet-600/90 to-pink-500/90 text-white text-xs font-semibold text-center shadow-lg cursor-pointer"
+          >
+            Tap to join live audio playback in sync 🎧
+          </button>
+        )}
+        <div
+          className="relative overflow-hidden rounded-2xl border border-white/[0.11] shadow-[0_12px_32px_rgba(0,0,0,0.5)] backdrop-blur-2xl"
+          style={{
+            background: `linear-gradient(125deg, ${accentFrom}38 0%, rgba(16,12,28,0.92) 55%, ${accentTo}24 100%)`,
+          }}
+        >
+          <div className="flex items-center gap-2.5 p-2 pr-2.5">
+            <button
+              type="button"
+              onClick={() => onSetExpanded(true)}
+              className="flex items-center gap-2.5 min-w-0 flex-1 text-left cursor-pointer"
+              aria-label="Open Now Playing Studio"
+            >
+              <Artwork song={song} size="xs" spinning={playback.isPlaying} />
+              <div className="min-w-0 flex-1">
+                <p className="text-[13px] font-semibold text-white truncate leading-tight">
+                  {song?.title || 'No song selected'}
+                </p>
+                <p className="text-[11px] text-zinc-300/80 truncate mt-0.5 leading-tight">
+                  {song ? `${song.artist}${presence.listeningTogether ? ' · Together ❤️' : ''}` : 'Tap to browse & play'}
+                </p>
+              </div>
+            </button>
+
+            <div className="flex items-center gap-1 shrink-0">
+              {song && (
+                <button
+                  type="button"
+                  onClick={onToggleFav}
+                  aria-label="Toggle favorite"
+                  className={`w-9 h-9 rounded-xl flex items-center justify-center transition cursor-pointer ${isFav ? 'text-pink-400' : 'text-zinc-300/80'}`}
+                >
+                  <Heart size={17} className={isFav ? 'fill-pink-400' : ''} />
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={onTogglePlay}
+                aria-label={playback.isPlaying ? 'Pause' : 'Play'}
+                className="w-9 h-9 rounded-full bg-white text-[#090612] flex items-center justify-center shadow-md active:scale-95 transition cursor-pointer"
+              >
+                {playback.isPlaying ? <Pause size={16} fill="currentColor" /> : <Play size={16} fill="currentColor" className="ml-0.5" />}
+              </button>
+              <button
+                type="button"
+                onClick={onNext}
+                aria-label="Next track"
+                className="w-8 h-9 rounded-xl text-zinc-200 flex items-center justify-center active:scale-95 transition cursor-pointer"
+              >
+                <SkipForward size={16} fill="currentColor" />
+              </button>
+            </div>
+          </div>
+
+          {/* Hairline bottom progress track */}
+          <div className="h-[2px] w-full bg-white/[0.08]">
+            <div
+              className="h-full bg-gradient-to-r from-violet-400 via-fuchsia-400 to-pink-400 transition-[width] duration-300 ease-linear"
+              style={{ width: `${progressPct}%` }}
+            />
+          </div>
+        </div>
+      </div>
+
+      {/* Desktop Persistent Bottom Player Dock (>= md) */}
+      <footer className="hidden md:block relative z-30 bg-[#090712]/90 backdrop-blur-2xl border-t border-white/[0.07] shrink-0">
         {/* Razor-thin top-edge live progress bar (always visible, great on mobile) */}
         <div className="absolute top-0 left-0 right-0 h-[2px] bg-white/[0.05] overflow-hidden">
           <div

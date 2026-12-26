@@ -50,12 +50,13 @@ export function UploadModal({
   }
 
   return (
-    <div className="fixed inset-0 z-50 bg-black/65 backdrop-blur-sm flex items-center justify-center p-4" onClick={e => { if (e.target === e.currentTarget) onClose() }}>
+    <div className="fixed inset-0 z-50 bg-black/65 backdrop-blur-sm flex items-end sm:items-center justify-center sm:p-4" onClick={e => { if (e.target === e.currentTarget) onClose() }}>
       <motion.div
-        initial={{ opacity: 0, scale: 0.95 }}
-        animate={{ opacity: 1, scale: 1 }}
-        className="w-full max-w-md glass-panel rounded-3xl p-6"
+        initial={{ opacity: 0, y: 24, scale: 0.98 }}
+        animate={{ opacity: 1, y: 0, scale: 1 }}
+        className="w-full max-w-md glass-panel rounded-t-[28px] sm:rounded-3xl p-5 sm:p-6 pb-[max(1.25rem,env(safe-area-inset-bottom))] sm:pb-6 max-h-[92dvh] overflow-y-auto"
       >
+        <div className="w-10 h-1 rounded-full bg-white/20 mx-auto mb-4 sm:hidden" />
         <div className="flex items-center justify-between mb-5">
           <h3 className="text-lg font-semibold text-white">Add Song to Google Drive</h3>
           <button type="button" onClick={onClose} className="p-1.5 rounded-lg hover:bg-white/10 text-zinc-400 cursor-pointer"><X size={18} /></button>
@@ -79,11 +80,11 @@ export function UploadModal({
           </button>
           <input ref={inputRef} type="file" accept="audio/*,.mp3,.wav,.m4a,.flac,.ogg" className="hidden" onChange={e => pickFile(e.target.files?.[0])} />
 
-          <input value={title} onChange={e => setTitle(e.target.value)} placeholder="Song title" className="w-full h-10 px-3.5 rounded-xl bg-white/[0.05] border border-white/10 text-sm text-white focus:outline-none focus:border-pink-400/60" />
-          <input value={artist} onChange={e => setArtist(e.target.value)} placeholder="Artist" className="w-full h-10 px-3.5 rounded-xl bg-white/[0.05] border border-white/10 text-sm text-white focus:outline-none focus:border-pink-400/60" />
+          <input value={title} onChange={e => setTitle(e.target.value)} placeholder="Song title" className="w-full h-11 sm:h-10 px-3.5 rounded-xl bg-white/[0.05] border border-white/10 text-base sm:text-sm text-white focus:outline-none focus:border-pink-400/60" />
+          <input value={artist} onChange={e => setArtist(e.target.value)} placeholder="Artist" className="w-full h-11 sm:h-10 px-3.5 rounded-xl bg-white/[0.05] border border-white/10 text-base sm:text-sm text-white focus:outline-none focus:border-pink-400/60" />
           <div className="grid grid-cols-2 gap-2.5">
-            <input value={album} onChange={e => setAlbum(e.target.value)} placeholder="Album" className="h-10 px-3.5 rounded-xl bg-white/[0.05] border border-white/10 text-sm text-white focus:outline-none focus:border-pink-400/60" />
-            <select value={category} onChange={e => setCategory(e.target.value)} className="h-10 px-3 rounded-xl bg-[#161026] border border-white/10 text-sm text-white focus:outline-none focus:border-pink-400/60">
+            <input value={album} onChange={e => setAlbum(e.target.value)} placeholder="Album" className="h-11 sm:h-10 px-3.5 rounded-xl bg-white/[0.05] border border-white/10 text-base sm:text-sm text-white focus:outline-none focus:border-pink-400/60" />
+            <select value={category} onChange={e => setCategory(e.target.value)} className="h-11 sm:h-10 px-3 rounded-xl bg-[#161026] border border-white/10 text-base sm:text-sm text-white focus:outline-none focus:border-pink-400/60">
               <option>Our Vibe</option>
               <option>Romantic</option>
               <option>Late Night</option>
