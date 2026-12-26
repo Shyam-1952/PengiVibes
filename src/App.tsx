@@ -138,6 +138,12 @@ export default function App() {
     [room.recentSongIds, room.songs],
   )
 
+  const topPlayedSongs = useMemo(
+    () => [...room.songs].sort((a, b) => (b.playCount || 0) - (a.playCount || 0)).slice(0, 5),
+    [room.songs],
+  )
+  const notedSongs = useMemo(() => room.songs.filter(s => s.note && s.note.trim().length > 0), [room.songs])
+
   const ourSongsPlaylist = room.playlists.find(p => p.id === 'our-songs') || room.playlists[0] || null
   const activePlaylist = view.startsWith('playlist:')
     ? room.playlists.find(p => p.id === view.slice('playlist:'.length)) || null
@@ -180,12 +186,6 @@ export default function App() {
         : view === 'favorites' ? 'Favorites'
           : view === 'memories' ? 'Memories & Vibes'
             : activePlaylist?.name || 'Playlist'
-
-  const topPlayedSongs = useMemo(
-    () => [...room.songs].sort((a, b) => (b.playCount || 0) - (a.playCount || 0)).slice(0, 5),
-    [room.songs],
-  )
-  const notedSongs = useMemo(() => room.songs.filter(s => s.note && s.note.trim().length > 0), [room.songs])
 
   const handleSyncDrive = async () => {
     setSyncingDrive(true)
@@ -598,8 +598,8 @@ export default function App() {
         )}
       </AnimatePresence>
 
-      {/* Main 3-Column Studio Shell */}
-      <div className="relative z-10 flex-1 flex min-h-0 overflow-hidden">
+      {/* Main 3-Column Studio Shell (no z-index trap so dropdown z-30 stays above backdrop z-20) */}
+      <div className="relative flex-1 flex min-h-0 overflow-hidden">
         {/* Desktop Left Sidebar */}
         <aside className="hidden md:flex w-[248px] shrink-0 border-r border-white/[0.065] bg-[#07050e]/75 backdrop-blur-xl">
           {SidebarContent}
