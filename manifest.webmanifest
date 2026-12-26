@@ -1,0 +1,20 @@
+{
+  "name": "PengiVibes — Shyam & Penguin",
+  "short_name": "PengiVibes",
+  "description": "Private synchronized music listening room exclusively for Shyam & Penguin.",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "portrait-primary",
+  "background_color": "#06050c",
+  "theme_color": "#06050c",
+  "icons": [
+    {
+      "src": "./favicon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ],
+  "categories": ["music", "social"]
+}
