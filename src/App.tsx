@@ -341,7 +341,7 @@ export default function App() {
                   animate={{ opacity: 1, y: 0, scale: 1 }}
                   exit={{ opacity: 0, y: 4, scale: 0.96 }}
                   transition={{ duration: 0.14 }}
-                  className="hidden sm:block absolute right-0 top-9 w-56 glass-panel rounded-2xl p-1.5 z-30"
+                  className="hidden sm:block absolute right-0 top-9 w-56 menu-popover rounded-2xl p-1.5 z-30"
                 >
                   <button
                     type="button"
@@ -420,7 +420,7 @@ export default function App() {
     : 0
 
   const SidebarContent = (
-    <div className="flex flex-col h-full px-3.5 py-4 gap-6">
+    <div className="flex flex-col w-full min-w-0 h-full px-3.5 py-4 gap-6 overflow-hidden">
       {/* Brand */}
       <div className="flex items-center justify-between gap-2 px-1.5">
         <button
@@ -601,7 +601,7 @@ export default function App() {
       {/* Main 3-Column Studio Shell (no z-index trap so dropdown z-30 stays above backdrop z-20) */}
       <div className="relative flex-1 flex min-h-0 overflow-hidden">
         {/* Desktop Left Sidebar */}
-        <aside className="hidden md:flex w-[224px] xl:w-[244px] shrink-0 border-r border-white/[0.065] bg-[#07050e]/75 backdrop-blur-xl">
+        <aside className="hidden md:flex w-[224px] xl:w-[244px] shrink-0 overflow-hidden border-r border-white/[0.065] bg-[#07050e]/75 backdrop-blur-xl">
           {SidebarContent}
         </aside>
 

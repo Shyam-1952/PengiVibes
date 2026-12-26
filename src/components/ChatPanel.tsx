@@ -160,7 +160,7 @@ export function ChatPanel({
                         animate={{ opacity: 1, y: 0, scale: 1 }}
                         exit={{ opacity: 0, y: 4, scale: 0.92 }}
                         transition={{ duration: 0.12 }}
-                        className={`mb-1 inline-flex items-center gap-0.5 p-1 rounded-full glass-panel z-20 ${mine ? 'self-end' : 'self-start'}`}
+                        className={`mb-1 inline-flex items-center gap-0.5 p-1 rounded-full menu-popover z-20 ${mine ? 'self-end' : 'self-start'}`}
                       >
                         {REACTIONS.map(em => (
                           <button
@@ -268,7 +268,7 @@ export function ChatPanel({
               animate={{ opacity: 1, y: 0, scale: 1 }}
               exit={{ opacity: 0, y: 8, scale: 0.96 }}
               transition={{ duration: 0.14 }}
-              className="absolute bottom-[68px] left-3 right-3 glass-panel rounded-2xl p-2 grid grid-cols-8 gap-0.5 z-20"
+              className="absolute bottom-[68px] left-3 right-3 menu-popover rounded-2xl p-2 grid grid-cols-8 gap-0.5 z-20"
             >
               {EMOJIS.map(em => (
                 <button

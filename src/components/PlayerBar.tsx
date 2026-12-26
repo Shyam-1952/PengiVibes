@@ -191,7 +191,7 @@ export function PlayerBar({
                         initial={{ opacity: 0, y: 4, scale: 0.96 }}
                         animate={{ opacity: 1, y: 0, scale: 1 }}
                         exit={{ opacity: 0, y: 4, scale: 0.96 }}
-                        className="absolute right-0 top-11 w-44 glass-panel rounded-2xl p-1.5 z-30"
+                        className="absolute right-0 top-11 w-44 menu-popover rounded-2xl p-1.5 z-30"
                       >
                         <p className="px-2.5 py-1 text-[10px] font-semibold uppercase tracking-[0.12em] text-zinc-500">Sleep timer</p>
                         {([
