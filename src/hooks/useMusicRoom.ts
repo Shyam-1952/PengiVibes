@@ -62,6 +62,7 @@ export function useMusicRoom() {
   const [volume, setVolume] = useState(0.85)
   const [muted, setMuted] = useState(false)
   const [audioBlocked, setAudioBlocked] = useState(false)
+  const [isBuffering, setIsBuffering] = useState(false)
   const [visualizerLevels, setVisualizerLevels] = useState<number[]>([])
   const [hearts, setHearts] = useState<FloatingHeart[]>([])
   const [toast, setToast] = useState<string>('')
@@ -155,7 +156,9 @@ export function useMusicRoom() {
 
     const expected = computeExpectedPos(pb, song)
     const drift = Math.abs((audio.currentTime || 0) - expected)
-    if (forceSeek || drift > 0.65) {
+    // Never interrupt active buffering with a micro drift correction (prevents mobile stutter loops)
+    const canCorrect = forceSeek || (!audio.seeking && audio.readyState >= 3 && drift > 2.0)
+    if (canCorrect && drift > 0.45) {
       try {
         if (Number.isFinite(expected)) audio.currentTime = expected
         setCurrentTime(expected)
@@ -214,14 +217,27 @@ export function useMusicRoom() {
       }
     }
 
+    const onWaiting = () => setIsBuffering(true)
+    const onCanPlay = () => setIsBuffering(false)
+    const onPlaying = () => { setIsBuffering(false); setAudioBlocked(false) }
+    const onPause = () => setIsBuffering(false)
+
     audio.addEventListener('timeupdate', onTimeUpdate)
     audio.addEventListener('loadedmetadata', onLoadedMeta)
     audio.addEventListener('ended', onEnded)
+    audio.addEventListener('waiting', onWaiting)
+    audio.addEventListener('canplay', onCanPlay)
+    audio.addEventListener('playing', onPlaying)
+    audio.addEventListener('pause', onPause)
 
     return () => {
       audio.removeEventListener('timeupdate', onTimeUpdate)
       audio.removeEventListener('loadedmetadata', onLoadedMeta)
       audio.removeEventListener('ended', onEnded)
+      audio.removeEventListener('waiting', onWaiting)
+      audio.removeEventListener('canplay', onCanPlay)
+      audio.removeEventListener('playing', onPlaying)
+      audio.removeEventListener('pause', onPause)
       audio.pause()
       audio.src = ''
       audioCtxRef.current?.close().catch(() => undefined)
@@ -281,10 +297,11 @@ export function useMusicRoom() {
     if (!nextSong) return
     if (!preloadAudioRef.current) {
       const pre = new Audio()
-      pre.preload = 'metadata'
       pre.crossOrigin = 'anonymous'
       preloadAudioRef.current = pre
     }
+    const saveData = Boolean((navigator as unknown as { connection?: { saveData?: boolean } }).connection?.saveData)
+    preloadAudioRef.current.preload = saveData ? 'metadata' : 'auto'
     preloadedSongIdRef.current = nextId
     preloadAudioRef.current.src = songAudioUrl(nextSong)
     preloadAudioRef.current.load()
@@ -465,12 +482,12 @@ export function useMusicRoom() {
             setPlayback(pb)
             syncAudioElement(pb, false)
           } else {
-            // Silent drift correction only
+            // Silent drift correction only (never interrupt buffering on mobile!)
             const audio = audioRef.current
             const song = songsRef.current.find(s => s.id === pb.songId)
-            if (audio && pb.isPlaying && song) {
+            if (audio && pb.isPlaying && song && !audio.seeking && audio.readyState >= 3) {
               const expected = computeExpectedPos(pb, song)
-              if (Math.abs((audio.currentTime || 0) - expected) > 1.1) {
+              if (Math.abs((audio.currentTime || 0) - expected) > 2.2) {
                 try { audio.currentTime = expected } catch { /* ignore */ }
               }
             }
@@ -559,23 +576,43 @@ export function useMusicRoom() {
   }, [inRoom])
 
   const login = async (username: string, password: string): Promise<string | null> => {
-    try {
-      const res = await fetch(`${API_BASE}/api/auth/login`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ username, password }),
-      })
-      const data = await res.json().catch(() => ({}))
-      if (!res.ok || !data.token) {
-        return data.error || 'Access denied. Only Shyam and Penguin can sign in.'
+    const attempt = async () => {
+      const ctrl = new AbortController()
+      const timer = window.setTimeout(() => ctrl.abort(), 65_000)
+      try {
+        const res = await fetch(`${API_BASE}/api/auth/login`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ username: username.trim(), password }),
+          signal: ctrl.signal,
+        })
+        const data = await res.json().catch(() => ({}))
+        if (!res.ok || !data.token) {
+          return { fatal: res.status === 401 || res.status === 429, error: data.error || 'Access denied. Only Shyam and Penguin can sign in.' }
+        }
+        localStorage.setItem(TOKEN_KEY, data.token)
+        if (data.bootstrap) applyBootstrap(data.bootstrap)
+        setToken(data.token)
+        setLoading(false)
+        return { fatal: true, error: null }
+      } finally {
+        window.clearTimeout(timer)
       }
-      localStorage.setItem(TOKEN_KEY, data.token)
-      if (data.bootstrap) applyBootstrap(data.bootstrap)
-      setToken(data.token)
-      setLoading(false)
-      return null
+    }
+
+    try {
+      const first = await attempt()
+      if (first.fatal) return first.error
+      // One gentle retry if server was waking up from sleep
+      const second = await attempt()
+      return second.error
     } catch {
-      return 'Could not reach the PengiVibes server.'
+      try {
+        const retry = await attempt()
+        return retry.error
+      } catch {
+        return 'Could not reach the PengiVibes server. Please check your internet and try again.'
+      }
     }
   }
 
@@ -898,6 +935,7 @@ export function useMusicRoom() {
     muted,
     setMuted,
     audioBlocked,
+    isBuffering,
     unlockAudio,
     visualizerLevels,
     hearts,

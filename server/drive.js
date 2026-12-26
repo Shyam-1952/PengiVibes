@@ -58,6 +58,7 @@ export class DriveMusicClient {
     this.stateFileId = ''
     this.stateFilePromise = null
     this.stateWriteChain = Promise.resolve()
+    this.metaCache = new Map() // driveFileId -> { meta, expiresAt }
   }
 
   isEnabled() {
@@ -364,16 +365,23 @@ export class DriveMusicClient {
 
   async openAudioStream(driveFileId, rangeHeader) {
     const safeId = sanitizeDriveId(driveFileId)
-    const metaRes = await this.driveFetch(`${DRIVE_API}/files/${encodeURIComponent(safeId)}?fields=id,name,mimeType,size,trashed`)
-    if (metaRes.status === 404) return null
-    if (!metaRes.ok) throw new Error(`Drive audio metadata failed (${metaRes.status})`)
-    const meta = await metaRes.json()
+    let meta = null
+    const cached = this.metaCache.get(safeId)
+    if (cached && cached.expiresAt > Date.now()) {
+      meta = cached.meta
+    } else {
+      const metaRes = await this.driveFetch(`${DRIVE_API}/files/${encodeURIComponent(safeId)}?fields=id,name,mimeType,size,trashed`)
+      if (metaRes.status === 404) return null
+      if (!metaRes.ok) throw new Error(`Drive audio metadata failed (${metaRes.status})`)
+      meta = await metaRes.json()
+      this.metaCache.set(safeId, { meta, expiresAt: Date.now() + 10 * 60_000 })
+    }
     if (meta.trashed) return null
 
     const headers = {}
     if (rangeHeader) headers.Range = rangeHeader
     const res = await this.driveFetch(`${DRIVE_API}/files/${encodeURIComponent(safeId)}?alt=media`, { headers })
-    if (res.status === 404) return null
+    if (res.status === 404) { this.metaCache.delete(safeId); return null }
     if (!res.ok && res.status !== 206) throw new Error(`Drive audio stream failed (${res.status})`)
 
     return {

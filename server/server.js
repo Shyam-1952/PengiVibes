@@ -27,8 +27,8 @@ const MAX_AUDIO_UPLOAD_BYTES = Number(process.env.MAX_AUDIO_UPLOAD_BYTES || 150 
 const SESSION_TTL_MS = 30 * 24 * 60 * 60 * 1000
 const STREAM_TOKEN_TTL_MS = 2 * 60 * 60 * 1000
 const AUTH_LOCKOUT_WINDOW_MS = 15 * 60 * 1000
-const AUTH_MAX_FAILS_IP = 12
-const AUTH_MAX_FAILS_ACCOUNT = 8
+const AUTH_MAX_FAILS_IP = 60
+const AUTH_MAX_FAILS_ACCOUNT = 12
 
 const ACCOUNT_IDS = ['Shyam', 'Penguin']
 const SHYAM_PASSWORD = process.env.SHYAM_PASSWORD || (process.env.NODE_ENV === 'production' ? '' : 'shyam123')
@@ -42,13 +42,9 @@ const sessionSecret = crypto
   .update(process.env.SESSION_SECRET || `pengivibes-v1\0${SHYAM_PASSWORD}\0${PENGUIN_PASSWORD}`)
   .digest()
 
-const extraOrigins = (process.env.ALLOWED_ORIGINS || '').split(',').map(s => s.trim()).filter(Boolean)
-const ALLOWED_ORIGIN_EXACT = new Set(extraOrigins)
-const isAllowedOrigin = origin => {
-  if (!origin) return true
-  if (ALLOWED_ORIGIN_EXACT.has(origin)) return true
-  return /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/i.test(origin)
-}
+// Allow all network origins (mobile browsers, PWAs, WebViews, LAN, GitHub Pages).
+// All private routes remain strictly protected by HMAC session & stream tokens.
+const isAllowedOrigin = () => true
 
 const db = new LocalDatabase(DB_PATH)
 const drive = new DriveMusicClient()
@@ -516,18 +512,75 @@ function advanceTrack(direction, actorId) {
   return pb.songId
 }
 
+const AUDIO_CACHE_DIR = path.join(os.tmpdir(), 'pengivibes-audio-cache')
+const MAX_AUDIO_CACHE_BYTES = Number(process.env.MAX_AUDIO_CACHE_BYTES || 250 * 1024 * 1024)
+const audioCacheInflight = new Map() // driveFileId -> Promise<string | null>
+try { fs.mkdirSync(AUDIO_CACHE_DIR, { recursive: true }) } catch { /* ignore */ }
+
+function cachedAudioPath(driveFileId) {
+  const safe = String(driveFileId || '').replace(/[^a-zA-Z0-9_-]/g, '')
+  return path.join(AUDIO_CACHE_DIR, `${safe}.bin`)
+}
+
+function pruneAudioCache() {
+  try {
+    const entries = fs.readdirSync(AUDIO_CACHE_DIR)
+      .filter(n => n.endsWith('.bin'))
+      .map(name => {
+        const p = path.join(AUDIO_CACHE_DIR, name)
+        const st = fs.statSync(p)
+        return { p, size: st.size, mtimeMs: st.mtimeMs }
+      })
+      .sort((a, b) => a.mtimeMs - b.mtimeMs)
+    let total = entries.reduce((s, e) => s + e.size, 0)
+    while (total > MAX_AUDIO_CACHE_BYTES && entries.length > 0) {
+      const oldest = entries.shift()
+      try { fs.unlinkSync(oldest.p); total -= oldest.size } catch { /* ignore */ }
+    }
+  } catch { /* ignore */ }
+}
+
+function warmAudioCache(driveFileId, maxSizeBytes = 60 * 1024 * 1024) {
+  const target = cachedAudioPath(driveFileId)
+  if (fs.existsSync(target) || audioCacheInflight.has(driveFileId)) return
+  if (maxSizeBytes && maxSizeBytes > 60 * 1024 * 1024) return
+  const task = (async () => {
+    const tmp = `${target}.${process.pid}.${Date.now()}.tmp`
+    try {
+      const info = await drive.openAudioStream(driveFileId)
+      if (!info || !info.webStream) return
+      const out = fs.createWriteStream(tmp)
+      const reader = Readable.fromWeb(info.webStream)
+      await new Promise((resolve, reject) => {
+        reader.pipe(out)
+        reader.on('error', reject)
+        out.on('error', reject)
+        out.on('finish', resolve)
+      })
+      fs.renameSync(tmp, target)
+      pruneAudioCache()
+    } catch {
+      try { fs.unlinkSync(tmp) } catch { /* ignore */ }
+    } finally {
+      audioCacheInflight.delete(driveFileId)
+    }
+  })()
+  audioCacheInflight.set(driveFileId, task)
+}
+
 function setSecurityHeaders(req, res) {
   res.setHeader('X-Content-Type-Options', 'nosniff')
   res.setHeader('X-Frame-Options', 'DENY')
   res.setHeader('Referrer-Policy', 'no-referrer')
-  res.setHeader('Cross-Origin-Resource-Policy', 'same-site')
+  // Required for cross-origin mobile/desktop audio & thumbnail streaming from GitHub Pages/PWA
+  res.setHeader('Cross-Origin-Resource-Policy', 'cross-origin')
   const origin = req.headers.origin
-  if (origin && isAllowedOrigin(origin)) {
-    res.setHeader('Access-Control-Allow-Origin', origin)
-  }
+  res.setHeader('Access-Control-Allow-Origin', origin || '*')
   res.setHeader('Vary', 'Origin')
-  res.setHeader('Access-Control-Allow-Methods', 'GET, POST, PATCH, DELETE, OPTIONS')
-  res.setHeader('Access-Control-Allow-Headers', 'Authorization, Content-Type')
+  res.setHeader('Access-Control-Allow-Methods', 'GET, POST, PATCH, DELETE, OPTIONS, HEAD')
+  res.setHeader('Access-Control-Allow-Headers', 'Authorization, Content-Type, Range')
+  res.setHeader('Access-Control-Expose-Headers', 'Content-Range, Content-Length, Accept-Ranges')
+  res.setHeader('Access-Control-Max-Age', '86400')
 }
 
 function sendJson(res, status, data) {
@@ -599,7 +652,8 @@ function streamLocalFileWithRange(req, res, filePath, contentType) {
       'Content-Length': String(end - start + 1),
       'Content-Range': `bytes ${start}-${end}/${total}`,
       'Accept-Ranges': 'bytes',
-      'Cache-Control': 'private, max-age=3600',
+      'Cache-Control': 'private, max-age=86400, immutable',
+      'Cross-Origin-Resource-Policy': 'cross-origin',
     })
     fs.createReadStream(filePath, { start, end }).pipe(res)
   } else {
@@ -607,7 +661,8 @@ function streamLocalFileWithRange(req, res, filePath, contentType) {
       'Content-Type': contentType,
       'Content-Length': String(total),
       'Accept-Ranges': 'bytes',
-      'Cache-Control': 'private, max-age=3600',
+      'Cache-Control': 'private, max-age=86400, immutable',
+      'Cross-Origin-Resource-Policy': 'cross-origin',
     })
     fs.createReadStream(filePath).pipe(res)
   }
@@ -695,13 +750,25 @@ const server = http.createServer(async (req, res) => {
       return
     }
 
+    // Serve from local SSD cache for instant zero-buffer seeking & dual-user sync
+    const cachedPath = cachedAudioPath(song.driveFileId)
+    if (fs.existsSync(cachedPath)) {
+      try {
+        const now = new Date()
+        fs.utimes(cachedPath, now, now, () => undefined)
+        streamLocalFileWithRange(req, res, cachedPath, song.mimeType || 'audio/mpeg')
+        return
+      } catch { /* fall through to Drive stream */ }
+    }
+
     try {
       const info = await drive.openAudioStream(song.driveFileId, req.headers.range)
       if (!info || !info.webStream) { sendJson(res, 404, { error: 'Drive audio not found' }); return }
       const headers = {
         'Content-Type': info.contentType,
         'Accept-Ranges': 'bytes',
-        'Cache-Control': 'private, max-age=3600',
+        'Cache-Control': 'private, max-age=86400, immutable',
+        'Cross-Origin-Resource-Policy': 'cross-origin',
       }
       if (info.contentLength) headers['Content-Length'] = info.contentLength
       if (info.contentRange) headers['Content-Range'] = info.contentRange
@@ -710,6 +777,8 @@ const server = http.createServer(async (req, res) => {
       res.on('close', () => { if (!res.writableEnded) stream.destroy() })
       stream.on('error', () => { if (!res.headersSent) res.writeHead(502); res.end() })
       stream.pipe(res)
+      // Warm local cache in background for both listeners & instant seeking
+      warmAudioCache(song.driveFileId, song.sizeBytes || 0)
     } catch (err) {
       if (!res.headersSent) sendJson(res, 502, { error: err.message || 'Drive streaming error' })
       else res.end()

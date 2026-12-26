@@ -128,7 +128,9 @@ export function LoginScreen({
                 onChange={e => { setPassword(e.target.value); setError('') }}
                 placeholder={`Enter ${username}'s password`}
                 autoComplete="current-password"
-                autoFocus
+                autoCapitalize="none"
+                autoCorrect="off"
+                spellCheck={false}
                 className="w-full h-12 pl-4 pr-11 rounded-xl bg-white/[0.04] border border-white/[0.09] text-base sm:text-sm text-white placeholder-zinc-500 focus:outline-none focus:bg-white/[0.06] focus:border-pink-400/65 focus:ring-2 focus:ring-pink-500/18 transition"
               />
               <button

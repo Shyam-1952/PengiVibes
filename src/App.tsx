@@ -1319,6 +1319,7 @@ export default function App() {
         isFav={room.currentSong ? myFavs.includes(room.currentSong.id) : false}
         visualizerLevels={room.visualizerLevels}
         audioBlocked={room.audioBlocked}
+        isBuffering={room.isBuffering}
         expanded={playerExpanded}
         unreadChat={unreadChatCount}
         sleepMode={room.sleepMode}

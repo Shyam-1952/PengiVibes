@@ -4,6 +4,7 @@ import {
   ChevronDown,
   FileText,
   Heart,
+  Loader2,
   Maximize2,
   MessageCircle,
   Moon,
@@ -37,6 +38,7 @@ export function PlayerBar({
   isFav,
   visualizerLevels,
   audioBlocked,
+  isBuffering,
   expanded,
   unreadChat,
   sleepMode,
@@ -68,6 +70,7 @@ export function PlayerBar({
   isFav: boolean
   visualizerLevels: number[]
   audioBlocked: boolean
+  isBuffering?: boolean
   expanded: boolean
   unreadChat: number
   sleepMode: SleepTimerMode
@@ -341,7 +344,7 @@ export function PlayerBar({
                   aria-label={playback.isPlaying ? 'Pause' : 'Play'}
                   className="w-16 h-16 rounded-full bg-gradient-to-br from-violet-500 via-fuchsia-500 to-pink-500 text-white flex items-center justify-center shadow-[0_14px_40px_rgba(236,72,153,0.48)] hover:scale-105 active:scale-95 transition cursor-pointer ring-1 ring-white/25"
                 >
-                  {playback.isPlaying ? <Pause size={27} fill="currentColor" /> : <Play size={27} fill="currentColor" className="ml-1" />}
+                  {isBuffering ? <Loader2 size={26} className="animate-spin" /> : playback.isPlaying ? <Pause size={27} fill="currentColor" /> : <Play size={27} fill="currentColor" className="ml-1" />}
                 </button>
                 <button
                   type="button"
@@ -443,7 +446,7 @@ export function PlayerBar({
                 aria-label={playback.isPlaying ? 'Pause' : 'Play'}
                 className="w-9 h-9 rounded-full bg-white text-[#090612] flex items-center justify-center shadow-md active:scale-95 transition cursor-pointer"
               >
-                {playback.isPlaying ? <Pause size={16} fill="currentColor" /> : <Play size={16} fill="currentColor" className="ml-0.5" />}
+                {isBuffering ? <Loader2 size={16} className="animate-spin" /> : playback.isPlaying ? <Pause size={16} fill="currentColor" /> : <Play size={16} fill="currentColor" className="ml-0.5" />}
               </button>
               <button
                 type="button"
@@ -551,7 +554,7 @@ export function PlayerBar({
                 aria-label={playback.isPlaying ? 'Pause' : 'Play'}
                 className="w-9 h-9 sm:w-10 sm:h-10 rounded-full bg-white text-[#090612] flex items-center justify-center shadow-[0_6px_22px_rgba(255,255,255,0.2)] hover:scale-105 active:scale-95 transition cursor-pointer"
               >
-                {playback.isPlaying ? <Pause size={17} fill="currentColor" /> : <Play size={17} fill="currentColor" className="ml-0.5" />}
+                {isBuffering ? <Loader2 size={17} className="animate-spin" /> : playback.isPlaying ? <Pause size={17} fill="currentColor" /> : <Play size={17} fill="currentColor" className="ml-0.5" />}
               </button>
               <button
                 type="button"
