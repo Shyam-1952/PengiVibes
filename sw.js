@@ -1,6 +1,6 @@
 // Minimal safe app-shell service worker for PengiVibes PWA.
 // Never caches /api/* or WebSocket traffic or external origins.
-const CACHE_NAME = 'pengivibes-shell-v4'
+const CACHE_NAME = 'pengivibes-shell-v5'
 const SHELL_ASSETS = ['./', './index.html', './favicon.svg', './manifest.webmanifest']
 
 self.addEventListener('install', event => {
