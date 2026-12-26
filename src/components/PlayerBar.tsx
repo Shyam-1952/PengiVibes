@@ -144,19 +144,25 @@ export function PlayerBar({
               <button
                 type="button"
                 onClick={() => onSetExpanded(false)}
-                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl glass-btn text-xs font-semibold text-zinc-200 cursor-pointer"
+                aria-label="Minimize player"
+                className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl glass-btn text-xs font-semibold text-zinc-200 whitespace-nowrap shrink-0 cursor-pointer"
               >
-                <ChevronDown size={16} /> Minimize
+                <ChevronDown size={16} />
+                <span className="hidden sm:inline">Minimize</span>
               </button>
 
-              <div className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full glass-btn text-xs font-medium">
+              <div className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full glass-btn text-[11px] sm:text-xs font-medium whitespace-nowrap shrink-0">
                 {presence.listeningTogether ? (
                   <>
-                    <Heart size={12} className="fill-pink-400 text-pink-400 animate-pulse" />
-                    <span className="text-pink-200">Listening Together</span>
+                    <Heart size={11} className="fill-pink-400 text-pink-400 animate-pulse shrink-0" />
+                    <span className="text-pink-200 hidden sm:inline">Listening Together</span>
+                    <span className="text-pink-200 sm:hidden">Together</span>
                   </>
                 ) : (
-                  <span className="text-zinc-300">Now Playing Studio</span>
+                  <>
+                    <span className="text-zinc-300 hidden sm:inline">Now Playing Studio</span>
+                    <span className="text-zinc-300 sm:hidden">Studio</span>
+                  </>
                 )}
               </div>
 
@@ -224,12 +230,12 @@ export function PlayerBar({
 
             <div className="relative z-10 flex-1 flex flex-col items-center justify-center max-w-lg w-full mx-auto py-4 sm:py-8 gap-4 sm:gap-5">
               {/* Dual synced avatars */}
-              <div className="flex items-center -space-x-2.5">
-                <Avatar user={users.Shyam} size="sm" online={presence.Shyam.online} inRoom={presence.Shyam.inRoom} glow={presence.listeningTogether} />
+              <div className="flex items-center -space-x-2">
+                <Avatar user={users.Shyam} size="sm" inRoom={presence.Shyam.inRoom} glow={presence.listeningTogether} />
                 <div className="relative z-10 w-6 h-6 rounded-full bg-gradient-to-br from-pink-500 to-rose-500 flex items-center justify-center shadow-[0_0_20px_rgba(244,114,182,0.75)] ring-2 ring-[#07050f]">
                   <Heart size={11} className="text-white fill-white" />
                 </div>
-                <Avatar user={users.Penguin} size="sm" online={presence.Penguin.online} inRoom={presence.Penguin.inRoom} glow={presence.listeningTogether} />
+                <Avatar user={users.Penguin} size="sm" inRoom={presence.Penguin.inRoom} glow={presence.listeningTogether} />
               </div>
 
               {/* Artwork OR Synced Lyrics */}
@@ -595,9 +601,9 @@ export function PlayerBar({
 
           {/* Right: Presence, Visualizer, Volume, Actions */}
           <div className="flex items-center justify-end gap-1.5 sm:gap-2.5">
-            <div className="hidden xl:flex items-center -space-x-2 mr-1" title={presence.listeningTogether ? 'Listening together!' : 'Room members'}>
-              <Avatar user={users.Shyam} size="xs" online={presence.Shyam.online} inRoom={presence.Shyam.inRoom} glow={presence.listeningTogether} />
-              <Avatar user={users.Penguin} size="xs" online={presence.Penguin.online} inRoom={presence.Penguin.inRoom} glow={presence.listeningTogether} />
+            <div className="hidden xl:flex items-center -space-x-1.5 mr-1 shrink-0" title={presence.listeningTogether ? 'Listening together!' : 'Room members'}>
+              <Avatar user={users.Shyam} size="xs" inRoom={presence.Shyam.inRoom} glow={presence.listeningTogether} />
+              <Avatar user={users.Penguin} size="xs" inRoom={presence.Penguin.inRoom} glow={presence.listeningTogether} />
             </div>
 
             <div className="hidden lg:flex mr-1">
@@ -640,7 +646,7 @@ export function PlayerBar({
               type="button"
               onClick={onToggleChat}
               aria-label="Toggle chat"
-              className="relative lg:hidden p-2 rounded-xl glass-btn text-zinc-200 cursor-pointer"
+              className="relative xl:hidden p-2 rounded-xl glass-btn text-zinc-200 cursor-pointer"
             >
               <MessageCircle size={15} />
               {unreadChat > 0 && (

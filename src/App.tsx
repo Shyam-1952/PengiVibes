@@ -236,8 +236,8 @@ export default function App() {
             : 'hover:bg-white/[0.045] active:bg-white/[0.06]'
         }`}
       >
-        {/* Index / Animated EQ / Hover Play */}
-        {index !== undefined && (
+        {/* Index / Animated EQ / Hover Play (omitted in compact dashboard cards to keep titles uncut) */}
+        {index !== undefined && !compact && (
           <button
             type="button"
             onClick={() => playingHere ? room.togglePlay() : room.playSong(song.id, queueIds, playlistId)}
@@ -601,7 +601,7 @@ export default function App() {
       {/* Main 3-Column Studio Shell (no z-index trap so dropdown z-30 stays above backdrop z-20) */}
       <div className="relative flex-1 flex min-h-0 overflow-hidden">
         {/* Desktop Left Sidebar */}
-        <aside className="hidden md:flex w-[248px] shrink-0 border-r border-white/[0.065] bg-[#07050e]/75 backdrop-blur-xl">
+        <aside className="hidden md:flex w-[224px] xl:w-[244px] shrink-0 border-r border-white/[0.065] bg-[#07050e]/75 backdrop-blur-xl">
           {SidebarContent}
         </aside>
 
@@ -688,6 +688,20 @@ export default function App() {
 
               <button
                 type="button"
+                onClick={() => setChatOpenMobile(true)}
+                aria-label="Open chat"
+                className="hidden md:flex xl:hidden relative w-8 h-8 rounded-xl glass-btn text-zinc-300 hover:text-white items-center justify-center cursor-pointer"
+              >
+                <MessageCircle size={14} />
+                {unreadChatCount > 0 && (
+                  <span className="absolute -top-1 -right-1 min-w-4 h-4 px-1 rounded-full bg-pink-500 text-[9px] font-bold text-white flex items-center justify-center">
+                    {unreadChatCount}
+                  </span>
+                )}
+              </button>
+
+              <button
+                type="button"
                 onClick={handleSyncDrive}
                 disabled={syncingDrive}
                 title="Sync songs & state from Google Drive"
@@ -721,13 +735,13 @@ export default function App() {
                       background: `radial-gradient(ellipse 55% 80% at 88% 25%, ${heroFrom}30, transparent 65%), radial-gradient(ellipse 45% 70% at 20% 95%, ${heroTo}1e, transparent 65%), linear-gradient(145deg, rgba(22,16,38,0.86) 0%, rgba(11,8,20,0.92) 100%)`,
                     }}
                   >
-                    <div className="relative grid grid-cols-1 lg:grid-cols-[minmax(0,1fr)_310px] gap-4 sm:gap-6 items-center">
+                    <div className="relative grid grid-cols-1 2xl:grid-cols-[minmax(0,1fr)_292px] gap-4 sm:gap-5 items-center">
                       {/* Left editorial greeting */}
-                      <div className="space-y-3 sm:space-y-4">
-                        <div className="inline-flex items-center gap-1.5 text-[10px] sm:text-[10.5px] font-semibold uppercase tracking-[0.16em] text-pink-300/90">
+                      <div className="space-y-3 sm:space-y-3.5 min-w-0">
+                        <div className="inline-flex items-center gap-1.5 text-[10px] sm:text-[10.5px] font-semibold uppercase tracking-[0.16em] text-pink-300/90 whitespace-nowrap">
                           <Sparkles size={11} /> Our Private Music Room
                         </div>
-                        <h2 className="font-serif text-[28px] sm:text-[42px] font-semibold text-white tracking-tight leading-[1.08]">
+                        <h2 className="font-serif text-[28px] sm:text-[38px] xl:text-[40px] font-semibold text-white tracking-tight leading-[1.1] whitespace-nowrap">
                           {greetingFor(meUser.displayName)} <span className="text-pink-400">❤️</span>
                         </h2>
                         <p className="text-[13px] sm:text-[13.5px] text-zinc-300/85 leading-relaxed max-w-lg">
@@ -737,11 +751,11 @@ export default function App() {
                               ? `${partnerUser.displayName} is online. Queue up a favorite track and share the moment.`
                               : 'Every beat stays locked in sync whenever you and your favorite person tune in together.'}
                         </p>
-                        <div className="pt-1 grid grid-cols-2 sm:flex sm:flex-wrap items-center gap-2 sm:gap-2.5">
+                        <div className="pt-1 flex flex-wrap items-center gap-2 sm:gap-2.5">
                           <button
                             type="button"
                             onClick={handleListenTogether}
-                            className="inline-flex items-center justify-center gap-2 h-10 px-4 sm:px-5 rounded-xl bg-gradient-to-r from-violet-600 via-fuchsia-500 to-pink-500 text-white text-[12.5px] sm:text-[13px] font-semibold shadow-[0_10px_28px_rgba(236,72,153,0.34)] hover:brightness-110 active:scale-[0.98] transition cursor-pointer"
+                            className="inline-flex items-center justify-center gap-1.5 sm:gap-2 h-10 px-3.5 sm:px-5 rounded-xl bg-gradient-to-r from-violet-600 via-fuchsia-500 to-pink-500 text-white text-[12px] sm:text-[13px] font-semibold whitespace-nowrap shadow-[0_10px_28px_rgba(236,72,153,0.34)] hover:brightness-110 active:scale-[0.98] transition cursor-pointer shrink-0"
                           >
                             <Disc3 size={15} className={room.playback.isPlaying ? 'animate-spin' : ''} />
                             Listen Together
@@ -749,7 +763,7 @@ export default function App() {
                           <button
                             type="button"
                             onClick={() => setView('library')}
-                            className="inline-flex items-center justify-center gap-2 h-10 px-4 rounded-xl glass-btn text-[12.5px] sm:text-[13px] font-medium text-zinc-200 cursor-pointer"
+                            className="inline-flex items-center justify-center gap-1.5 sm:gap-2 h-10 px-3.5 sm:px-4 rounded-xl glass-btn text-[12px] sm:text-[13px] font-medium text-zinc-200 whitespace-nowrap cursor-pointer shrink-0"
                           >
                             <Library size={14} /> Library ({room.songs.length})
                           </button>
@@ -757,14 +771,14 @@ export default function App() {
                       </div>
 
                       {/* Right integrated Now Playing spotlight + dual avatars */}
-                      <div className="rounded-2xl bg-black/35 backdrop-blur-xl border border-white/[0.08] p-4 space-y-3.5 shadow-inner">
+                      <div className="rounded-2xl bg-black/35 backdrop-blur-xl border border-white/[0.08] p-4 space-y-3.5 shadow-inner min-w-0">
                         <div className="flex items-center justify-between gap-2">
-                          <span className="text-[10px] font-bold uppercase tracking-[0.14em] text-pink-300/90">
+                          <span className="text-[10px] font-bold uppercase tracking-[0.14em] text-pink-300/90 whitespace-nowrap">
                             {room.playback.isPlaying ? 'Now Playing' : 'Ready to Play'}
                           </span>
-                          <div className="flex items-center -space-x-2">
-                            <Avatar user={users.Shyam} size="xs" online={presence.Shyam.online} inRoom={presence.Shyam.inRoom} glow={presence.listeningTogether} />
-                            <Avatar user={users.Penguin} size="xs" online={presence.Penguin.online} inRoom={presence.Penguin.inRoom} glow={presence.listeningTogether} />
+                          <div className="flex items-center -space-x-1.5 shrink-0">
+                            <Avatar user={users.Shyam} size="xs" inRoom={presence.Shyam.inRoom} glow={presence.listeningTogether} />
+                            <Avatar user={users.Penguin} size="xs" inRoom={presence.Penguin.inRoom} glow={presence.listeningTogether} />
                           </div>
                         </div>
 
@@ -1206,13 +1220,13 @@ export default function App() {
           </div>
         </main>
 
-        {/* Desktop Right Dock: Chat & Shared Queue Tabs */}
-        <aside className="hidden lg:flex w-[320px] xl:w-[348px] shrink-0 border-l border-white/[0.065] bg-[#07050e]/75 backdrop-blur-xl flex-col min-h-0">
-          <div className="px-3 pt-2.5 pb-1.5 border-b border-white/[0.055] flex gap-1 shrink-0">
+        {/* Desktop Right Dock: Chat & Shared Queue Tabs (only >= xl so 1024px tablets stay spacious!) */}
+        <aside className="hidden xl:flex w-[300px] 2xl:w-[340px] shrink-0 border-l border-white/[0.065] bg-[#07050e]/75 backdrop-blur-xl flex-col min-h-0">
+          <div className="h-[64px] px-3 border-b border-white/[0.065] flex items-center gap-1 shrink-0 bg-[#07050e]/40 backdrop-blur-md">
             <button
               type="button"
               onClick={() => setDockTab('chat')}
-              className={`flex-1 h-8 rounded-lg text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition cursor-pointer ${
+              className={`flex-1 h-9 rounded-xl text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition cursor-pointer ${
                 dockTab === 'chat' ? 'bg-white/[0.1] text-white' : 'text-zinc-500 hover:text-zinc-200'
               }`}
             >
@@ -1226,7 +1240,7 @@ export default function App() {
             <button
               type="button"
               onClick={() => setDockTab('queue')}
-              className={`flex-1 h-8 rounded-lg text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition cursor-pointer ${
+              className={`flex-1 h-9 rounded-xl text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition cursor-pointer ${
                 dockTab === 'queue' ? 'bg-white/[0.1] text-white' : 'text-zinc-500 hover:text-zinc-200'
               }`}
             >
@@ -1267,10 +1281,10 @@ export default function App() {
           </div>
         </aside>
 
-        {/* Mobile Chat Slide-Over Drawer */}
+        {/* Slide-Over Chat Drawer (< xl) */}
         <AnimatePresence>
           {chatOpenMobile && (
-            <div className="fixed inset-0 z-50 lg:hidden bg-black/65 backdrop-blur-sm flex justify-end" onClick={() => setChatOpenMobile(false)}>
+            <div className="fixed inset-0 z-50 xl:hidden bg-black/65 backdrop-blur-sm flex justify-end" onClick={() => setChatOpenMobile(false)}>
               <motion.aside
                 initial={{ x: '100%' }}
                 animate={{ x: 0 }}
