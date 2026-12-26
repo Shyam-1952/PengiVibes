@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { motion } from 'framer-motion'
-import { Heart, Lock, Music2, Sparkles } from 'lucide-react'
+import { Check, Eye, EyeOff, Heart, Lock, Music2, Sparkles } from 'lucide-react'
 
 export function LoginScreen({
   onLogin,
@@ -9,6 +9,7 @@ export function LoginScreen({
 }) {
   const [username, setUsername] = useState<'Shyam' | 'Penguin'>('Shyam')
   const [password, setPassword] = useState('')
+  const [showPw, setShowPw] = useState(false)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
 
@@ -27,47 +28,51 @@ export function LoginScreen({
 
   return (
     <div className="min-h-screen aurora-bg flex items-center justify-center p-5 relative overflow-hidden">
-      {/* Subtle floating ambient orbs */}
+      {/* Ambient floating color orbs */}
       <motion.div
-        animate={{ y: [0, -18, 0], scale: [1, 1.05, 1] }}
-        transition={{ duration: 9, repeat: Infinity, ease: 'easeInOut' }}
-        className="pointer-events-none absolute -top-24 -left-24 w-96 h-96 rounded-full bg-violet-600/20 blur-3xl"
+        animate={{ y: [0, -22, 0], x: [0, 14, 0], scale: [1, 1.06, 1] }}
+        transition={{ duration: 10, repeat: Infinity, ease: 'easeInOut' }}
+        className="pointer-events-none absolute -top-28 -left-24 w-[28rem] h-[28rem] rounded-full bg-violet-600/22 blur-[110px]"
       />
       <motion.div
-        animate={{ y: [0, 22, 0], scale: [1, 1.08, 1] }}
-        transition={{ duration: 11, repeat: Infinity, ease: 'easeInOut' }}
-        className="pointer-events-none absolute -bottom-24 -right-24 w-96 h-96 rounded-full bg-pink-600/18 blur-3xl"
+        animate={{ y: [0, 24, 0], x: [0, -16, 0], scale: [1, 1.08, 1] }}
+        transition={{ duration: 12, repeat: Infinity, ease: 'easeInOut' }}
+        className="pointer-events-none absolute -bottom-28 -right-24 w-[28rem] h-[28rem] rounded-full bg-pink-600/20 blur-[110px]"
       />
 
       <motion.div
-        initial={{ opacity: 0, y: 20, scale: 0.98 }}
+        initial={{ opacity: 0, y: 18, scale: 0.985 }}
         animate={{ opacity: 1, y: 0, scale: 1 }}
-        transition={{ duration: 0.5, ease: 'easeOut' }}
-        className="relative w-full max-w-md glass-panel rounded-3xl p-8 sm:p-10"
+        transition={{ duration: 0.45, ease: [0.22, 1, 0.36, 1] }}
+        className="relative z-10 w-full max-w-[420px] glass-panel rounded-[28px] p-7 sm:p-9"
       >
         <div className="flex flex-col items-center text-center mb-8">
-          <div className="w-16 h-16 rounded-2xl bg-gradient-to-br from-violet-500 via-fuchsia-500 to-rose-500 flex items-center justify-center shadow-[0_12px_40px_rgba(236,72,153,0.4)] mb-4">
-            <Music2 className="text-white" size={30} />
+          <div className="relative mb-5">
+            <div className="absolute -inset-2 rounded-[22px] bg-gradient-to-br from-violet-500/40 via-fuchsia-500/35 to-rose-500/40 blur-xl" />
+            <div className="relative w-16 h-16 rounded-2xl bg-gradient-to-br from-violet-500 via-fuchsia-500 to-rose-500 flex items-center justify-center shadow-[0_12px_36px_rgba(236,72,153,0.42)] ring-1 ring-white/25">
+              <Music2 className="text-white" size={29} strokeWidth={2} />
+            </div>
           </div>
-          <h1 className="font-serif text-3xl sm:text-4xl font-semibold tracking-tight bg-gradient-to-r from-white via-pink-100 to-violet-200 bg-clip-text text-transparent">
+
+          <h1 className="font-serif text-[34px] sm:text-[38px] font-semibold leading-none tracking-tight bg-gradient-to-r from-white via-pink-100 to-violet-200 bg-clip-text text-transparent">
             PengiVibes
           </h1>
-          <p className="mt-2 text-sm text-zinc-400 flex items-center gap-1.5">
+          <p className="mt-2.5 text-[13px] text-zinc-400 flex items-center gap-1.5">
             <Sparkles size={13} className="text-pink-400" />
-            Our private listening room
-            <Heart size={12} className="text-pink-400 fill-pink-400" />
+            Private synchronized listening room
+            <Heart size={11} className="text-pink-400 fill-pink-400" />
           </p>
         </div>
 
         <form onSubmit={submit} className="space-y-5">
           <div>
-            <span className="block text-xs font-semibold uppercase tracking-wider text-zinc-400 mb-2.5">
-              Choose your profile
+            <span className="block text-[11px] font-semibold uppercase tracking-[0.14em] text-zinc-400 mb-2.5">
+              Select Profile
             </span>
-            <div className="grid grid-cols-2 gap-3">
+            <div className="grid grid-cols-2 gap-2.5">
               {([
-                { id: 'Shyam', label: 'Shyam', glyph: 'S', ring: 'from-violet-500 to-purple-500' },
-                { id: 'Penguin', label: 'Penguin', glyph: '🐧', ring: 'from-pink-500 to-rose-500' },
+                { id: 'Shyam', label: 'Shyam', glyph: 'S', ring: 'from-violet-500 to-purple-500', tint: 'from-violet-500/18 to-fuchsia-500/10' },
+                { id: 'Penguin', label: 'Penguin', glyph: '🐧', ring: 'from-pink-500 to-rose-500', tint: 'from-pink-500/18 to-rose-500/10' },
               ] as const).map(opt => {
                 const active = username === opt.id
                 return (
@@ -75,16 +80,21 @@ export function LoginScreen({
                     key={opt.id}
                     type="button"
                     onClick={() => { setUsername(opt.id); setError('') }}
-                    className={`flex items-center gap-3 p-3 rounded-2xl border transition-all cursor-pointer ${
+                    className={`relative flex items-center gap-3 p-3 rounded-2xl border transition-all duration-200 cursor-pointer ${
                       active
-                        ? 'border-pink-400/60 bg-white/10 shadow-[0_0_24px_rgba(236,72,153,0.22)]'
-                        : 'border-white/10 bg-white/[0.03] hover:bg-white/[0.06]'
+                        ? `border-pink-400/55 bg-gradient-to-br ${opt.tint} shadow-[0_8px_28px_rgba(236,72,153,0.18)]`
+                        : 'border-white/[0.07] bg-white/[0.025] hover:bg-white/[0.05] hover:border-white/[0.12]'
                     }`}
                   >
-                    <div className={`w-9 h-9 rounded-full bg-gradient-to-br ${opt.ring} flex items-center justify-center text-white font-bold text-sm shrink-0`}>
+                    <div className={`w-9 h-9 rounded-full bg-gradient-to-br ${opt.ring} flex items-center justify-center text-white font-bold text-sm shrink-0 shadow-md ring-2 ${active ? 'ring-white/30' : 'ring-transparent'}`}>
                       {opt.glyph}
                     </div>
                     <span className="text-sm font-semibold text-white">{opt.label}</span>
+                    {active && (
+                      <span className="ml-auto w-4.5 h-4.5 rounded-full bg-pink-400 text-[#090612] flex items-center justify-center shrink-0">
+                        <Check size={11} strokeWidth={3} />
+                      </span>
+                    )}
                   </button>
                 )
               })}
@@ -92,39 +102,58 @@ export function LoginScreen({
           </div>
 
           <div>
-            <label htmlFor="tt-password" className="block text-xs font-semibold uppercase tracking-wider text-zinc-400 mb-2">
-              Private password
+            <label htmlFor="pv-password" className="block text-[11px] font-semibold uppercase tracking-[0.14em] text-zinc-400 mb-2">
+              Private Password
             </label>
-            <input
-              id="tt-password"
-              type="password"
-              value={password}
-              onChange={e => { setPassword(e.target.value); setError('') }}
-              placeholder={`Enter ${username}'s password`}
-              autoComplete="current-password"
-              autoFocus
-              className="w-full h-12 px-4 rounded-xl bg-white/[0.05] border border-white/10 text-white placeholder-zinc-500 focus:outline-none focus:border-pink-400/70 focus:ring-2 focus:ring-pink-500/20 transition"
-            />
+            <div className="relative">
+              <input
+                id="pv-password"
+                type={showPw ? 'text' : 'password'}
+                value={password}
+                onChange={e => { setPassword(e.target.value); setError('') }}
+                placeholder={`Enter ${username}'s password`}
+                autoComplete="current-password"
+                autoFocus
+                className="w-full h-12 pl-4 pr-11 rounded-xl bg-white/[0.04] border border-white/[0.09] text-sm text-white placeholder-zinc-500 focus:outline-none focus:bg-white/[0.06] focus:border-pink-400/65 focus:ring-2 focus:ring-pink-500/18 transition"
+              />
+              <button
+                type="button"
+                onClick={() => setShowPw(v => !v)}
+                aria-label={showPw ? 'Hide password' : 'Show password'}
+                className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1.5 rounded-lg text-zinc-400 hover:text-white hover:bg-white/[0.08] transition cursor-pointer"
+              >
+                {showPw ? <EyeOff size={16} /> : <Eye size={16} />}
+              </button>
+            </div>
           </div>
 
           {error && (
-            <p className="text-xs text-rose-300 bg-rose-500/10 border border-rose-400/25 rounded-xl px-3.5 py-2.5">
+            <motion.p
+              initial={{ opacity: 0, y: -4 }}
+              animate={{ opacity: 1, y: 0 }}
+              className="text-xs text-rose-200 bg-rose-500/12 border border-rose-400/30 rounded-xl px-3.5 py-2.5"
+            >
               {error}
-            </p>
+            </motion.p>
           )}
 
           <button
             type="submit"
             disabled={busy}
-            className="w-full h-12 rounded-xl font-semibold text-sm text-white bg-gradient-to-r from-violet-600 via-fuchsia-500 to-pink-500 hover:brightness-110 active:scale-[0.99] transition shadow-[0_12px_32px_rgba(168,85,247,0.38)] disabled:opacity-60 cursor-pointer"
+            className="w-full h-12 rounded-xl font-semibold text-sm text-white bg-gradient-to-r from-violet-600 via-fuchsia-500 to-pink-500 hover:brightness-110 active:scale-[0.985] transition shadow-[0_12px_32px_rgba(192,132,252,0.3)] disabled:opacity-60 cursor-pointer"
           >
             {busy ? 'Entering room…' : 'Enter Our Music Room'}
           </button>
         </form>
 
-        <div className="mt-7 pt-5 border-t border-white/10 flex items-center justify-center gap-2 text-[11px] text-zinc-500">
-          <Lock size={12} />
-          Exclusively for Shyam &amp; Penguin · No public signup
+        <div className="mt-7 pt-5 border-t border-white/[0.07] flex items-center justify-between gap-2 text-[11px] text-zinc-500">
+          <span className="inline-flex items-center gap-1.5">
+            <Lock size={11} />
+            Shyam &amp; Penguin only
+          </span>
+          <a href="./privacy.html" className="hover:text-pink-300 transition">
+            Privacy Policy
+          </a>
         </div>
       </motion.div>
     </div>

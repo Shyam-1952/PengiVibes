@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react'
 import { AnimatePresence, motion } from 'framer-motion'
 import {
+  ArrowRight,
   Clock,
   Disc3,
   Heart,
@@ -20,6 +21,7 @@ import {
   Upload,
   Wifi,
   WifiOff,
+  X,
 } from 'lucide-react'
 import { Artwork } from './components/Artwork'
 import { Avatar } from './components/Avatar'
@@ -97,10 +99,13 @@ export default function App() {
   if (room.loading) {
     return (
       <div className="min-h-screen aurora-bg flex flex-col items-center justify-center gap-4">
-        <div className="w-14 h-14 rounded-2xl bg-gradient-to-br from-violet-500 to-pink-500 flex items-center justify-center animate-pulse shadow-[0_0_40px_rgba(236,72,153,0.45)]">
-          <Music2 className="text-white" size={26} />
+        <div className="relative">
+          <div className="absolute -inset-2 rounded-2xl bg-gradient-to-br from-violet-500/40 to-pink-500/40 blur-xl animate-pulse" />
+          <div className="relative w-14 h-14 rounded-2xl bg-gradient-to-br from-violet-500 to-pink-500 flex items-center justify-center shadow-[0_0_40px_rgba(236,72,153,0.4)] ring-1 ring-white/25">
+            <Music2 className="text-white" size={26} />
+          </div>
         </div>
-        <p className="text-sm text-zinc-400">Connecting to your private room…</p>
+        <p className="text-xs font-medium tracking-wide text-zinc-400">Connecting to your private room…</p>
       </div>
     )
   }
@@ -113,6 +118,16 @@ export default function App() {
   const presence = room.presence
   const myPresence = presence[room.me]
   const partnerPresence = presence[room.partnerId]
+  const heroFrom = room.currentSong?.accentFrom || '#7c3aed'
+  const heroTo = room.currentSong?.accentTo || '#ec4899'
+  const currentDur = Math.max(room.duration || room.currentSong?.durationSec || 0, 1)
+  const heroPct = Math.min(100, Math.max(0, (Math.min(currentDur, Math.max(0, room.currentTime)) / currentDur) * 100))
+
+  const viewTitle =
+    view === 'home' ? 'Dashboard'
+      : view === 'library' ? 'Music Library'
+        : view === 'favorites' ? 'Favorites'
+          : activePlaylist?.name || 'Playlist'
 
   const handleSyncDrive = async () => {
     setSyncingDrive(true)
@@ -140,7 +155,13 @@ export default function App() {
     }
   }
 
-  const renderSongRow = (song: Song, queueIds: string[], playlistId?: string | null, index?: number) => {
+  const renderSongRow = (
+    song: Song,
+    queueIds: string[],
+    playlistId?: string | null,
+    index?: number,
+    compact = false,
+  ) => {
     const active = room.playback.songId === song.id
     const playingHere = active && room.playback.isPlaying
     const isFav = myFavs.includes(song.id)
@@ -149,135 +170,201 @@ export default function App() {
     return (
       <div
         key={song.id}
-        className={`group relative flex items-center gap-3 px-3 py-2.5 rounded-2xl transition ${
+        className={`group relative flex items-center gap-3 ${compact ? 'px-2.5 py-2' : 'px-3 py-2.5'} rounded-xl transition-colors ${
           active
-            ? 'bg-gradient-to-r from-violet-600/22 to-pink-500/14 border border-pink-400/25'
-            : 'hover:bg-white/[0.05] border border-transparent'
+            ? 'bg-gradient-to-r from-violet-600/18 via-fuchsia-500/10 to-transparent ring-1 ring-inset ring-pink-400/20'
+            : 'hover:bg-white/[0.045]'
         }`}
       >
+        {/* Index / Animated EQ / Hover Play */}
+        {index !== undefined && (
+          <button
+            type="button"
+            onClick={() => playingHere ? room.togglePlay() : room.playSong(song.id, queueIds, playlistId)}
+            aria-label={playingHere ? `Pause ${song.title}` : `Play ${song.title}`}
+            className="hidden sm:flex w-6 h-6 items-center justify-center shrink-0 cursor-pointer"
+          >
+            {playingHere ? (
+              <span className="flex items-end gap-[2.5px] h-3.5 group-hover:hidden">
+                <span className="eq-bar" />
+                <span className="eq-bar" />
+                <span className="eq-bar" />
+              </span>
+            ) : (
+              <span className={`text-xs font-mono tabular-nums group-hover:hidden ${active ? 'text-pink-300 font-semibold' : 'text-zinc-500'}`}>
+                {index + 1}
+              </span>
+            )}
+            <span className="hidden group-hover:flex text-white">
+              {playingHere ? <Pause size={13} fill="currentColor" /> : <Play size={13} fill="currentColor" className="ml-0.5" />}
+            </span>
+          </button>
+        )}
+
+        {/* Artwork */}
         <button
           type="button"
           onClick={() => playingHere ? room.togglePlay() : room.playSong(song.id, queueIds, playlistId)}
           className="relative shrink-0 cursor-pointer"
           aria-label={`Play ${song.title}`}
         >
-          <Artwork song={song} size="sm" spinning={playingHere} />
-          <span className={`absolute inset-0 rounded-xl bg-black/45 flex items-center justify-center transition ${playingHere ? 'opacity-100' : 'opacity-0 group-hover:opacity-100'}`}>
-            {playingHere ? <Pause size={16} className="text-white" fill="currentColor" /> : <Play size={16} className="text-white ml-0.5" fill="currentColor" />}
+          <Artwork song={song} size={compact ? 'xs' : 'sm'} />
+          <span className={`absolute inset-0 rounded-xl sm:hidden bg-black/45 flex items-center justify-center transition ${playingHere ? 'opacity-100' : 'opacity-0 group-hover:opacity-100'}`}>
+            {playingHere ? <Pause size={14} className="text-white" fill="currentColor" /> : <Play size={14} className="text-white ml-0.5" fill="currentColor" />}
           </span>
         </button>
 
-        {index !== undefined && (
-          <span className="hidden sm:inline w-5 text-xs text-zinc-500 font-mono text-center">{index + 1}</span>
-        )}
-
-        <div className="min-w-0 flex-1 cursor-pointer" onClick={() => playingHere ? room.togglePlay() : room.playSong(song.id, queueIds, playlistId)}>
+        {/* Title & Artist */}
+        <div
+          className="min-w-0 flex-1 cursor-pointer"
+          onClick={() => playingHere ? room.togglePlay() : room.playSong(song.id, queueIds, playlistId)}
+        >
           <div className="flex items-center gap-2 min-w-0">
-            <p className={`text-sm font-semibold truncate ${active ? 'text-pink-200' : 'text-white'}`}>
+            <p className={`text-[13px] font-semibold truncate leading-tight ${active ? 'text-pink-200' : 'text-zinc-100'}`}>
               {song.title}
             </p>
             {partnerLiked && isFav && (
-              <span className="hidden sm:inline-flex shrink-0 text-[10px] px-1.5 py-0.5 rounded-full bg-pink-500/18 text-pink-300 border border-pink-400/20">
-                Both ❤️
+              <span className="hidden sm:inline-flex shrink-0 text-[9px] font-bold uppercase tracking-wider px-1.5 py-0.5 rounded-md bg-pink-500/15 text-pink-300 ring-1 ring-inset ring-pink-400/20">
+                Both
               </span>
             )}
           </div>
-          <p className="text-xs text-zinc-400 truncate">
-            {song.artist} · {song.album}
+          <p className="text-[11.5px] text-zinc-400 truncate mt-0.5 leading-tight">
+            {song.artist}{!compact ? ` · ${song.album}` : ''}
           </p>
         </div>
 
-        <span className="hidden md:inline text-[10px] uppercase font-bold tracking-wider px-2 py-0.5 rounded-full bg-white/[0.06] text-zinc-400">
-          {song.format}
-        </span>
+        {/* Format badge */}
+        {!compact && (
+          <span className="hidden md:inline-flex w-12 justify-center text-[10px] font-semibold uppercase tracking-wider px-2 py-0.5 rounded-md bg-white/[0.045] text-zinc-400 ring-1 ring-inset ring-white/[0.05] shrink-0">
+            {song.format}
+          </span>
+        )}
 
-        <span className="hidden sm:inline text-xs font-mono text-zinc-500 w-11 text-right">
+        {/* Duration */}
+        <span className="hidden sm:inline-block text-[11.5px] font-mono tabular-nums text-zinc-500 w-11 text-right shrink-0">
           {song.durationSec ? formatTime(song.durationSec) : '—'}
         </span>
 
-        <button
-          type="button"
-          onClick={() => room.toggleFavorite(song.id)}
-          aria-label="Favorite"
-          className={`p-1.5 rounded-lg transition cursor-pointer ${isFav ? 'text-pink-400' : 'text-zinc-500 hover:text-pink-300'}`}
-        >
-          <Heart size={15} className={isFav ? 'fill-pink-400' : ''} />
-        </button>
-
-        <div className="relative">
+        {/* Actions */}
+        <div className="flex items-center gap-0.5 shrink-0">
           <button
             type="button"
-            onClick={() => setPlaylistMenuSongId(v => v === song.id ? null : song.id)}
-            aria-label="Add to playlist"
-            className="p-1.5 rounded-lg text-zinc-500 hover:text-white hover:bg-white/10 transition cursor-pointer"
+            onClick={() => room.toggleFavorite(song.id)}
+            aria-label="Favorite"
+            className={`p-1.5 rounded-lg transition cursor-pointer ${
+              isFav ? 'text-pink-400 hover:bg-pink-500/12' : 'text-zinc-600 opacity-70 group-hover:opacity-100 hover:text-pink-300 hover:bg-white/[0.06]'
+            }`}
           >
-            <Plus size={15} />
+            <Heart size={14} className={isFav ? 'fill-pink-400' : ''} />
           </button>
-          <AnimatePresence>
-            {playlistMenuSongId === song.id && (
-              <motion.div
-                initial={{ opacity: 0, y: 4, scale: 0.96 }}
-                animate={{ opacity: 1, y: 0, scale: 1 }}
-                exit={{ opacity: 0, y: 4, scale: 0.96 }}
-                className="absolute right-0 top-9 w-48 glass-panel rounded-2xl p-1.5 z-30"
-              >
-                <p className="px-2.5 py-1 text-[10px] font-semibold uppercase tracking-wider text-zinc-400">Add to playlist</p>
-                {room.playlists.map(pl => {
-                  const has = pl.songIds.includes(song.id)
-                  return (
-                    <button
-                      key={pl.id}
-                      type="button"
-                      onClick={() => {
-                        setPlaylistMenuSongId(null)
-                        if (has) room.removeSongFromPlaylist(pl.id, song.id)
-                        else room.addSongToPlaylist(pl.id, song.id)
-                      }}
-                      className="w-full text-left px-2.5 py-1.5 rounded-xl text-xs text-zinc-200 hover:bg-white/10 flex items-center justify-between cursor-pointer"
-                    >
-                      <span className="truncate">{pl.name}</span>
-                      {has && <span className="text-pink-400 text-[10px]">✓</span>}
-                    </button>
-                  )
-                })}
-              </motion.div>
-            )}
-          </AnimatePresence>
+
+          <div className="relative">
+            <button
+              type="button"
+              onClick={() => setPlaylistMenuSongId(v => v === song.id ? null : song.id)}
+              aria-label="Add to playlist"
+              className="p-1.5 rounded-lg text-zinc-500 hover:text-white hover:bg-white/[0.08] transition cursor-pointer"
+            >
+              <Plus size={14} />
+            </button>
+            <AnimatePresence>
+              {playlistMenuSongId === song.id && (
+                <motion.div
+                  initial={{ opacity: 0, y: 4, scale: 0.96 }}
+                  animate={{ opacity: 1, y: 0, scale: 1 }}
+                  exit={{ opacity: 0, y: 4, scale: 0.96 }}
+                  transition={{ duration: 0.14 }}
+                  className="absolute right-0 top-9 w-52 glass-panel rounded-2xl p-1.5 z-30"
+                >
+                  <p className="px-2.5 py-1 text-[10px] font-semibold uppercase tracking-[0.12em] text-zinc-500">Add to playlist</p>
+                  {room.playlists.map(pl => {
+                    const has = pl.songIds.includes(song.id)
+                    return (
+                      <button
+                        key={pl.id}
+                        type="button"
+                        onClick={() => {
+                          setPlaylistMenuSongId(null)
+                          if (has) room.removeSongFromPlaylist(pl.id, song.id)
+                          else room.addSongToPlaylist(pl.id, song.id)
+                        }}
+                        className="w-full text-left px-2.5 py-1.5 rounded-xl text-xs text-zinc-200 hover:bg-white/[0.08] flex items-center justify-between transition cursor-pointer"
+                      >
+                        <span className="truncate">{pl.name}</span>
+                        {has && <span className="text-pink-400 text-[11px] font-bold">✓</span>}
+                      </button>
+                    )
+                  })}
+                </motion.div>
+              )}
+            </AnimatePresence>
+          </div>
+
+          {playlistId && (
+            <button
+              type="button"
+              onClick={() => room.removeSongFromPlaylist(playlistId, song.id)}
+              aria-label="Remove from playlist"
+              className="p-1.5 rounded-lg text-zinc-600 hover:text-rose-400 hover:bg-rose-500/10 transition cursor-pointer"
+            >
+              <Trash2 size={13} />
+            </button>
+          )}
         </div>
-
-        {playlistId && (
-          <button
-            type="button"
-            onClick={() => room.removeSongFromPlaylist(playlistId, song.id)}
-            aria-label="Remove from playlist"
-            className="p-1.5 rounded-lg text-zinc-500 hover:text-rose-400 transition cursor-pointer"
-          >
-            <Trash2 size={14} />
-          </button>
-        )}
       </div>
     )
   }
 
+  const renderTracklistHeader = () => (
+    <div className="hidden sm:flex items-center gap-3 px-3 pb-2 mb-1 border-b border-white/[0.055] text-[10px] font-semibold uppercase tracking-[0.14em] text-zinc-500">
+      <span className="w-6 text-center">#</span>
+      <span className="w-11 shrink-0" />
+      <span className="flex-1">Title</span>
+      <span className="hidden md:inline-block w-12 text-center">Format</span>
+      <span className="w-11 text-right">Time</span>
+      <span className="w-[62px]" />
+    </div>
+  )
+
+  const playlistDurationSec = activePlaylist
+    ? activePlaylist.songIds.reduce((sum, id) => sum + (room.songs.find(s => s.id === id)?.durationSec || 0), 0)
+    : 0
+
   const SidebarContent = (
-    <div className="flex flex-col h-full p-4 gap-5">
+    <div className="flex flex-col h-full px-3.5 py-4 gap-6">
       {/* Brand */}
-      <div className="flex items-center gap-3 px-2 pt-1">
-        <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-violet-500 via-fuchsia-500 to-rose-500 flex items-center justify-center shadow-[0_8px_24px_rgba(236,72,153,0.35)]">
-          <Music2 className="text-white" size={20} />
-        </div>
-        <div>
-          <h1 className="font-serif text-lg font-semibold leading-none text-white">PengiVibes</h1>
-          <p className="text-[10px] text-pink-300/80 mt-0.5">Shyam &amp; Penguin</p>
-        </div>
+      <div className="flex items-center justify-between gap-2 px-1.5">
+        <button
+          type="button"
+          onClick={() => { setView('home'); setMobileNavOpen(false) }}
+          className="flex items-center gap-3 text-left cursor-pointer"
+        >
+          <div className="w-9 h-9 rounded-xl bg-gradient-to-br from-violet-500 via-fuchsia-500 to-rose-500 flex items-center justify-center shadow-[0_8px_24px_rgba(236,72,153,0.32)] ring-1 ring-white/20 shrink-0">
+            <Music2 className="text-white" size={18} strokeWidth={2.1} />
+          </div>
+          <div>
+            <h1 className="font-serif text-[19px] font-semibold leading-none text-white tracking-tight">PengiVibes</h1>
+            <p className="text-[10px] font-medium text-pink-300/75 mt-1 tracking-wide">Shyam &amp; Penguin</p>
+          </div>
+        </button>
+        <button
+          type="button"
+          onClick={() => setMobileNavOpen(false)}
+          aria-label="Close navigation"
+          className="md:hidden p-1.5 rounded-lg text-zinc-400 hover:text-white cursor-pointer"
+        >
+          <X size={16} />
+        </button>
       </div>
 
-      {/* Main Nav */}
-      <nav className="space-y-1">
+      {/* Primary Nav */}
+      <nav className="space-y-0.5">
+        <p className="px-3 pb-1.5 text-[10px] font-semibold uppercase tracking-[0.14em] text-zinc-500">Menu</p>
         {([
           { id: 'home' as View, label: 'Dashboard', icon: Home },
-          { id: 'library' as View, label: 'Music Library', icon: Library },
-          { id: 'favorites' as View, label: 'Favorites', icon: Heart },
+          { id: 'library' as View, label: 'Music Library', icon: Library, badge: room.songs.length },
+          { id: 'favorites' as View, label: 'Favorites', icon: Heart, badge: sharedFavIds.length || undefined },
         ]).map(item => {
           const Icon = item.icon
           const active = view === item.id
@@ -286,14 +373,20 @@ export default function App() {
               key={item.id}
               type="button"
               onClick={() => { setView(item.id); setMobileNavOpen(false) }}
-              className={`w-full flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-sm font-medium transition cursor-pointer ${
+              className={`relative w-full flex items-center gap-3 px-3 py-2.5 rounded-xl text-[13px] font-medium transition cursor-pointer ${
                 active
-                  ? 'bg-gradient-to-r from-violet-600/30 to-pink-500/20 text-white border border-pink-400/25'
-                  : 'text-zinc-400 hover:text-white hover:bg-white/[0.05] border border-transparent'
+                  ? 'bg-white/[0.08] text-white'
+                  : 'text-zinc-400 hover:text-zinc-100 hover:bg-white/[0.04]'
               }`}
             >
-              <Icon size={17} className={active ? 'text-pink-300' : ''} />
-              {item.label}
+              {active && (
+                <span className="absolute left-0 top-1/2 -translate-y-1/2 w-[3px] h-5 rounded-r-full bg-gradient-to-b from-violet-400 to-pink-400" />
+              )}
+              <Icon size={16} className={active ? 'text-pink-300' : 'text-zinc-500'} />
+              <span className="flex-1 text-left">{item.label}</span>
+              {item.badge !== undefined && (
+                <span className="text-[10px] font-mono tabular-nums text-zinc-500">{item.badge}</span>
+              )}
             </button>
           )
         })}
@@ -301,34 +394,43 @@ export default function App() {
 
       {/* Playlists */}
       <div className="flex-1 min-h-0 flex flex-col">
-        <div className="flex items-center justify-between px-2 mb-2">
-          <span className="text-[11px] font-semibold uppercase tracking-wider text-zinc-500">Playlists</span>
+        <div className="flex items-center justify-between px-3 mb-1.5">
+          <span className="text-[10px] font-semibold uppercase tracking-[0.14em] text-zinc-500">Playlists</span>
           <button
             type="button"
             onClick={() => setShowNewPl(v => !v)}
             aria-label="New playlist"
-            className="p-1 rounded-lg hover:bg-white/10 text-zinc-400 hover:text-pink-300 cursor-pointer"
+            title="New playlist"
+            className="p-1 rounded-lg hover:bg-white/10 text-zinc-500 hover:text-pink-300 transition cursor-pointer"
           >
             <Plus size={14} />
           </button>
         </div>
 
-        {showNewPl && (
-          <form onSubmit={handleCreatePlaylist} className="mb-2 flex gap-1.5 px-1">
-            <input
-              value={newPlName}
-              onChange={e => setNewPlName(e.target.value)}
-              placeholder="Playlist name…"
-              autoFocus
-              className="flex-1 h-8 px-2.5 rounded-lg bg-white/[0.06] border border-white/10 text-xs text-white focus:outline-none focus:border-pink-400/60 min-w-0"
-            />
-            <button type="submit" className="px-2.5 h-8 rounded-lg bg-pink-500/80 text-white text-xs font-semibold cursor-pointer">
-              Add
-            </button>
-          </form>
-        )}
+        <AnimatePresence>
+          {showNewPl && (
+            <motion.form
+              initial={{ opacity: 0, height: 0 }}
+              animate={{ opacity: 1, height: 'auto' }}
+              exit={{ opacity: 0, height: 0 }}
+              onSubmit={handleCreatePlaylist}
+              className="mb-2 flex gap-1.5 px-1 overflow-hidden"
+            >
+              <input
+                value={newPlName}
+                onChange={e => setNewPlName(e.target.value)}
+                placeholder="Playlist name…"
+                autoFocus
+                className="flex-1 h-8 px-2.5 rounded-lg bg-white/[0.05] border border-white/10 text-xs text-white placeholder-zinc-500 focus:outline-none focus:border-pink-400/60 min-w-0"
+              />
+              <button type="submit" className="px-2.5 h-8 rounded-lg bg-pink-500/85 hover:bg-pink-500 text-white text-xs font-semibold transition cursor-pointer">
+                Add
+              </button>
+            </motion.form>
+          )}
+        </AnimatePresence>
 
-        <div className="flex-1 overflow-y-auto space-y-1 pr-1">
+        <div className="flex-1 overflow-y-auto space-y-0.5 pr-1">
           {room.playlists.map(pl => {
             const v: View = `playlist:${pl.id}`
             const active = view === v
@@ -337,39 +439,42 @@ export default function App() {
                 key={pl.id}
                 type="button"
                 onClick={() => { setView(v); setMobileNavOpen(false) }}
-                className={`w-full flex items-center gap-2.5 px-3 py-2 rounded-xl text-xs font-medium transition cursor-pointer ${
-                  active ? 'bg-white/10 text-pink-200' : 'text-zinc-400 hover:text-white hover:bg-white/[0.04]'
+                className={`relative w-full flex items-center gap-2.5 px-3 py-2 rounded-xl text-[12.5px] font-medium transition cursor-pointer ${
+                  active ? 'bg-white/[0.08] text-pink-200' : 'text-zinc-400 hover:text-zinc-100 hover:bg-white/[0.04]'
                 }`}
               >
-                <ListMusic size={14} className={pl.isSystem ? 'text-pink-400 shrink-0' : 'shrink-0'} />
+                {active && (
+                  <span className="absolute left-0 top-1/2 -translate-y-1/2 w-[3px] h-4 rounded-r-full bg-gradient-to-b from-violet-400 to-pink-400" />
+                )}
+                <ListMusic size={14} className={pl.isSystem ? 'text-pink-400 shrink-0' : 'text-zinc-500 shrink-0'} />
                 <span className="truncate flex-1 text-left">{pl.name}</span>
-                <span className="text-[10px] text-zinc-500">{pl.songIds.length}</span>
+                <span className="text-[10px] font-mono tabular-nums text-zinc-500">{pl.songIds.length}</span>
               </button>
             )
           })}
         </div>
       </div>
 
-      {/* Drive & Profile Footer */}
-      <div className="space-y-2 pt-3 border-t border-white/10 shrink-0">
+      {/* Footer */}
+      <div className="space-y-2.5 pt-3 border-t border-white/[0.065] shrink-0">
         <button
           type="button"
           onClick={() => { setShowUpload(true); setMobileNavOpen(false) }}
-          className="w-full h-9 rounded-xl glass-card text-xs font-semibold text-zinc-200 flex items-center justify-center gap-2 cursor-pointer"
+          className="w-full h-9 rounded-xl glass-btn text-xs font-semibold text-zinc-200 flex items-center justify-center gap-2 cursor-pointer"
         >
-          <Upload size={14} className="text-pink-400" /> Upload to Drive
+          <Upload size={13} className="text-pink-400" /> Upload Song
         </button>
 
-        <div className="flex items-center justify-between gap-2 px-1 pt-1">
+        <div className="flex items-center justify-between gap-2 px-1">
           <button
             type="button"
             onClick={() => { setShowProfile(true); setMobileNavOpen(false) }}
-            className="flex items-center gap-2.5 min-w-0 flex-1 text-left hover:opacity-90 cursor-pointer"
+            className="flex items-center gap-2.5 min-w-0 flex-1 text-left rounded-xl p-1 -ml-1 hover:bg-white/[0.04] transition cursor-pointer"
           >
             <Avatar user={meUser} size="sm" online={myPresence.online} inRoom={myPresence.inRoom} />
             <div className="min-w-0">
-              <p className="text-xs font-semibold text-white truncate">{meUser.displayName}</p>
-              <p className="text-[10px] text-zinc-400 truncate">{meUser.bio || 'Edit profile'}</p>
+              <p className="text-xs font-semibold text-white truncate leading-tight">{meUser.displayName}</p>
+              <p className="text-[10px] text-zinc-500 truncate mt-0.5 leading-tight">{meUser.bio || 'Profile & password'}</p>
             </div>
           </button>
           <button
@@ -377,9 +482,9 @@ export default function App() {
             onClick={room.logout}
             aria-label="Log out"
             title="Log out"
-            className="p-2 rounded-xl hover:bg-white/10 text-zinc-400 hover:text-rose-300 cursor-pointer"
+            className="p-2 rounded-xl hover:bg-rose-500/12 text-zinc-500 hover:text-rose-300 transition cursor-pointer"
           >
-            <LogOut size={15} />
+            <LogOut size={14} />
           </button>
         </div>
       </div>
@@ -390,36 +495,36 @@ export default function App() {
     <div className="h-screen w-screen overflow-hidden aurora-bg flex flex-col">
       <HeartBurst hearts={room.hearts} />
 
-      {/* Toast */}
+      {/* Toast Notification */}
       <AnimatePresence>
         {room.toast && (
           <motion.div
-            initial={{ opacity: 0, y: -16 }}
-            animate={{ opacity: 1, y: 0 }}
-            exit={{ opacity: 0, y: -16 }}
-            className="fixed top-4 left-1/2 -translate-x-1/2 z-50 px-4 py-2 rounded-full glass-panel text-xs font-semibold text-pink-200 border border-pink-400/30"
+            initial={{ opacity: 0, y: -14, scale: 0.96 }}
+            animate={{ opacity: 1, y: 0, scale: 1 }}
+            exit={{ opacity: 0, y: -14, scale: 0.96 }}
+            className="fixed top-4 left-1/2 -translate-x-1/2 z-50 px-4 py-2 rounded-full glass-panel text-xs font-semibold text-pink-200 ring-1 ring-pink-400/25"
           >
             {room.toast}
           </motion.div>
         )}
       </AnimatePresence>
 
-      {/* Main 3-Column Shell */}
-      <div className="flex-1 flex min-h-0 overflow-hidden">
-        {/* Desktop Sidebar */}
-        <aside className="hidden md:flex w-64 shrink-0 border-r border-white/[0.07] bg-black/25 backdrop-blur-xl">
+      {/* Main 3-Column Studio Shell */}
+      <div className="relative z-10 flex-1 flex min-h-0 overflow-hidden">
+        {/* Desktop Left Sidebar */}
+        <aside className="hidden md:flex w-[248px] shrink-0 border-r border-white/[0.065] bg-[#07050e]/75 backdrop-blur-xl">
           {SidebarContent}
         </aside>
 
         {/* Mobile Nav Drawer */}
         <AnimatePresence>
           {mobileNavOpen && (
-            <div className="fixed inset-0 z-50 md:hidden bg-black/60 backdrop-blur-sm" onClick={() => setMobileNavOpen(false)}>
+            <div className="fixed inset-0 z-50 md:hidden bg-black/65 backdrop-blur-sm" onClick={() => setMobileNavOpen(false)}>
               <motion.aside
                 initial={{ x: '-100%' }}
                 animate={{ x: 0 }}
                 exit={{ x: '-100%' }}
-                transition={{ type: 'spring', damping: 28, stiffness: 280 }}
+                transition={{ type: 'spring', damping: 30, stiffness: 300 }}
                 onClick={e => e.stopPropagation()}
                 className="w-72 h-full glass-panel border-y-0 border-l-0"
               >
@@ -429,54 +534,53 @@ export default function App() {
           )}
         </AnimatePresence>
 
-        {/* Center Main Content */}
+        {/* Center Main Stage */}
         <main className="flex-1 flex flex-col min-w-0 min-h-0">
-          {/* Top Bar */}
-          <header className="px-4 sm:px-6 py-3.5 border-b border-white/[0.06] flex items-center justify-between gap-3 shrink-0">
+          {/* Unified Top Header Bar (matches Chat header height 64px) */}
+          <header className="h-[64px] px-4 sm:px-6 border-b border-white/[0.065] flex items-center justify-between gap-3 shrink-0 bg-[#07050e]/40 backdrop-blur-md">
             <div className="flex items-center gap-3 min-w-0">
               <button
                 type="button"
                 onClick={() => setMobileNavOpen(true)}
-                className="md:hidden p-2 rounded-xl glass-card text-zinc-200 cursor-pointer"
+                className="md:hidden p-2 rounded-xl glass-btn text-zinc-200 cursor-pointer"
                 aria-label="Open menu"
               >
-                <Menu size={18} />
+                <Menu size={17} />
               </button>
 
+              <span className="hidden sm:inline text-[13px] font-semibold text-zinc-200 truncate">{viewTitle}</span>
+
               {presence.listeningTogether ? (
-                <div className="inline-flex items-center gap-2 px-3 py-1.5 rounded-full bg-gradient-to-r from-violet-600/35 to-pink-500/35 border border-pink-400/35 text-xs font-semibold text-pink-100 shadow-[0_0_20px_rgba(236,72,153,0.2)]">
-                  <Heart size={12} className="fill-pink-400 text-pink-400 animate-pulse" />
-                  Listening Together
+                <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-pink-500/15 ring-1 ring-inset ring-pink-400/35 text-[11px] font-semibold text-pink-200">
+                  <Heart size={10} className="fill-pink-400 text-pink-400 animate-pulse" />
+                  Together Live
                 </div>
               ) : (
-                <div className="inline-flex items-center gap-2 px-3 py-1.5 rounded-full glass-card text-xs text-zinc-300">
-                  <span className={`w-2 h-2 rounded-full ${room.driveEnabled ? 'bg-emerald-400' : 'bg-violet-400'}`} />
-                  {room.driveEnabled ? 'Google Drive Connected' : 'Sample Library Mode'}
+                <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-white/[0.04] ring-1 ring-inset ring-white/[0.07] text-[11px] text-zinc-400">
+                  <span className={`w-1.5 h-1.5 rounded-full ${room.driveEnabled ? 'bg-emerald-400' : 'bg-violet-400'}`} />
+                  {room.driveEnabled ? 'Drive Linked' : 'Sample Mode'}
                 </div>
               )}
             </div>
 
-            <div className="flex items-center gap-2 sm:gap-3 shrink-0">
-              <div className="hidden sm:inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full glass-card text-[11px] text-zinc-300">
-                <Clock size={12} className="text-pink-400" />
-                {formatDurationLong(presence.totalTogetherSec)} together
-              </div>
-
-              <div className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-full glass-card text-[11px]">
+            <div className="flex items-center gap-2 shrink-0">
+              {/* Compact telemetry chip */}
+              <div className="hidden sm:inline-flex items-center gap-3 h-8 px-3 rounded-full bg-white/[0.035] ring-1 ring-inset ring-white/[0.07] text-[11px] tabular-nums">
+                <span className="inline-flex items-center gap-1.5 text-zinc-300">
+                  <Clock size={11} className="text-pink-400" />
+                  {formatDurationLong(presence.totalTogetherSec)}
+                </span>
+                <span className="w-px h-3 bg-white/10" />
                 {room.syncStatus === 'synced' ? (
-                  <>
-                    <Wifi size={12} className="text-emerald-400" />
-                    <span className="text-emerald-300 font-medium hidden sm:inline">
-                      Synced{room.rttMs !== null ? ` · ${room.rttMs}ms` : ''}
-                    </span>
-                  </>
+                  <span className="inline-flex items-center gap-1.5 text-emerald-300 font-medium">
+                    <Wifi size={11} />
+                    {room.rttMs !== null ? `${room.rttMs}ms` : 'Synced'}
+                  </span>
                 ) : (
-                  <>
-                    <WifiOff size={12} className="text-amber-400 animate-pulse" />
-                    <span className="text-amber-300 font-medium hidden sm:inline">
-                      {room.syncStatus === 'reconnecting' ? 'Syncing…' : 'Offline'}
-                    </span>
-                  </>
+                  <span className="inline-flex items-center gap-1.5 text-amber-300 font-medium animate-pulse">
+                    <WifiOff size={11} />
+                    {room.syncStatus === 'reconnecting' ? 'Syncing' : 'Offline'}
+                  </span>
                 )}
               </div>
 
@@ -484,305 +588,366 @@ export default function App() {
                 type="button"
                 onClick={handleSyncDrive}
                 disabled={syncingDrive}
-                title="Refresh songs from Google Drive"
+                title="Sync songs & state from Google Drive"
                 aria-label="Sync Google Drive"
-                className="p-2 rounded-xl glass-card text-zinc-300 hover:text-white cursor-pointer"
+                className="w-8 h-8 rounded-xl glass-btn text-zinc-300 hover:text-white flex items-center justify-center cursor-pointer"
               >
-                <RefreshCw size={15} className={syncingDrive ? 'animate-spin' : ''} />
+                <RefreshCw size={14} className={syncingDrive ? 'animate-spin' : ''} />
               </button>
             </div>
           </header>
 
           {/* Scrollable View Body */}
-          <div className="flex-1 overflow-y-auto px-4 sm:px-7 py-6 space-y-8 min-h-0">
-            {/* HOME / DASHBOARD */}
-            {view === 'home' && (
-              <motion.div initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }} className="space-y-8 max-w-5xl mx-auto">
-                {/* Hero Greeting Banner */}
-                <section className="relative overflow-hidden rounded-3xl glass-panel p-6 sm:p-8">
-                  <div className="pointer-events-none absolute -right-12 -top-12 w-72 h-72 rounded-full bg-gradient-to-br from-pink-500/25 to-violet-600/25 blur-3xl" />
-                  <div className="relative flex flex-col lg:flex-row lg:items-center lg:justify-between gap-6">
-                    <div className="space-y-3 max-w-xl">
-                      <div className="inline-flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-widest text-pink-300/90">
-                        <Sparkles size={12} /> Our Private Music Room
+          <div className="flex-1 overflow-y-auto px-4 sm:px-7 py-6 min-h-0">
+            <div className="max-w-5xl mx-auto space-y-6 pb-4">
+              {/* HOME / DASHBOARD */}
+              {view === 'home' && (
+                <motion.div initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.28 }} className="space-y-6">
+                  {/* Dynamic Bento Hero */}
+                  <section
+                    className="relative overflow-hidden rounded-[26px] border border-white/[0.08] p-6 sm:p-7 shadow-[0_24px_64px_rgba(0,0,0,0.42)]"
+                    style={{
+                      background: `radial-gradient(ellipse 55% 80% at 88% 25%, ${heroFrom}30, transparent 65%), radial-gradient(ellipse 45% 70% at 20% 95%, ${heroTo}1e, transparent 65%), linear-gradient(145deg, rgba(22,16,38,0.86) 0%, rgba(11,8,20,0.92) 100%)`,
+                    }}
+                  >
+                    <div className="relative grid grid-cols-1 lg:grid-cols-[minmax(0,1fr)_310px] gap-6 items-center">
+                      {/* Left editorial greeting */}
+                      <div className="space-y-4">
+                        <div className="inline-flex items-center gap-1.5 text-[10.5px] font-semibold uppercase tracking-[0.16em] text-pink-300/90">
+                          <Sparkles size={12} /> Our Private Music Room
+                        </div>
+                        <h2 className="font-serif text-3xl sm:text-[42px] font-semibold text-white tracking-tight leading-[1.08]">
+                          {greetingFor(meUser.displayName)} <span className="text-pink-400">❤️</span>
+                        </h2>
+                        <p className="text-[13.5px] text-zinc-300/85 leading-relaxed max-w-lg">
+                          {partnerPresence.inRoom
+                            ? `${partnerUser.displayName} is inside the room right now — press play to listen beat-for-beat in sync.`
+                            : partnerPresence.online
+                              ? `${partnerUser.displayName} is online. Queue up a favorite track and share the moment.`
+                              : 'Every beat stays locked in sync whenever you and your favorite person tune in together.'}
+                        </p>
+                        <div className="pt-1 flex flex-wrap items-center gap-2.5">
+                          <button
+                            type="button"
+                            onClick={handleListenTogether}
+                            className="inline-flex items-center gap-2 h-10 px-5 rounded-xl bg-gradient-to-r from-violet-600 via-fuchsia-500 to-pink-500 text-white text-[13px] font-semibold shadow-[0_10px_28px_rgba(236,72,153,0.34)] hover:brightness-110 active:scale-[0.98] transition cursor-pointer"
+                          >
+                            <Disc3 size={16} className={room.playback.isPlaying ? 'animate-spin' : ''} />
+                            Listen Together
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setView('library')}
+                            className="inline-flex items-center gap-2 h-10 px-4 rounded-xl glass-btn text-[13px] font-medium text-zinc-200 cursor-pointer"
+                          >
+                            <Library size={14} /> Browse Library
+                          </button>
+                        </div>
                       </div>
-                      <h2 className="font-serif text-3xl sm:text-4xl font-semibold text-white tracking-tight">
-                        {greetingFor(meUser.displayName)} <span className="text-pink-400">❤️</span>
-                      </h2>
-                      <p className="text-sm text-zinc-300/90 leading-relaxed">
-                        {partnerPresence.inRoom
-                          ? `${partnerUser.displayName} is inside the music room right now — press play to listen in perfect sync.`
-                          : partnerPresence.online
-                            ? `${partnerUser.displayName} is online. Start a song and invite them to listen together.`
-                            : 'Every beat stays locked in sync whenever you and your favorite person are together.'}
-                      </p>
-                      <div className="pt-2 flex flex-wrap items-center gap-3">
-                        <button
-                          type="button"
-                          onClick={handleListenTogether}
-                          className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-gradient-to-r from-violet-600 via-fuchsia-500 to-pink-500 text-white text-sm font-semibold shadow-[0_10px_28px_rgba(236,72,153,0.4)] hover:brightness-110 active:scale-[0.98] transition cursor-pointer"
-                        >
-                          <Disc3 size={17} className={room.playback.isPlaying ? 'animate-spin' : ''} />
-                          Listen Together
-                        </button>
+
+                      {/* Right integrated Now Playing spotlight + dual avatars */}
+                      <div className="rounded-2xl bg-black/35 backdrop-blur-xl border border-white/[0.08] p-4 space-y-3.5 shadow-inner">
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="text-[10px] font-bold uppercase tracking-[0.14em] text-pink-300/90">
+                            {room.playback.isPlaying ? 'Now Playing' : 'Ready to Play'}
+                          </span>
+                          <div className="flex items-center -space-x-2">
+                            <Avatar user={users.Shyam} size="xs" online={presence.Shyam.online} inRoom={presence.Shyam.inRoom} glow={presence.listeningTogether} />
+                            <Avatar user={users.Penguin} size="xs" online={presence.Penguin.online} inRoom={presence.Penguin.inRoom} glow={presence.listeningTogether} />
+                          </div>
+                        </div>
+
+                        {room.currentSong ? (
+                          <>
+                            <div className="flex items-center gap-3.5">
+                              <button type="button" onClick={() => setPlayerExpanded(true)} className="shrink-0 cursor-pointer">
+                                <Artwork song={room.currentSong} size="md" spinning={room.playback.isPlaying} />
+                              </button>
+                              <div className="min-w-0 flex-1">
+                                <p className="text-sm font-semibold text-white truncate">{room.currentSong.title}</p>
+                                <p className="text-xs text-zinc-400 truncate mt-0.5">{room.currentSong.artist}</p>
+                              </div>
+                              <button
+                                type="button"
+                                onClick={room.togglePlay}
+                                aria-label={room.playback.isPlaying ? 'Pause' : 'Play'}
+                                className="w-9 h-9 rounded-full bg-white text-[#090612] flex items-center justify-center shrink-0 hover:scale-105 active:scale-95 transition cursor-pointer"
+                              >
+                                {room.playback.isPlaying ? <Pause size={15} fill="currentColor" /> : <Play size={15} fill="currentColor" className="ml-0.5" />}
+                              </button>
+                            </div>
+                            <div className="space-y-1.5">
+                              <div className="h-1 rounded-full bg-white/[0.1] overflow-hidden">
+                                <div
+                                  className="h-full rounded-full bg-gradient-to-r from-violet-400 to-pink-400 transition-[width] duration-300"
+                                  style={{ width: `${heroPct}%` }}
+                                />
+                              </div>
+                              <div className="flex justify-between text-[10px] font-mono tabular-nums text-zinc-500">
+                                <span>{formatTime(room.currentTime)}</span>
+                                <span>{formatTime(room.duration || room.currentSong.durationSec)}</span>
+                              </div>
+                            </div>
+                          </>
+                        ) : (
+                          <p className="text-xs text-zinc-400 py-4 text-center">Upload songs or pick a track from your library.</p>
+                        )}
+                      </div>
+                    </div>
+                  </section>
+
+                  {/* Compact Bento Stat Row */}
+                  <section className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+                    {([
+                      { label: 'Songs in Library', value: String(room.songs.length), sub: room.driveEnabled ? 'Google Drive' : 'Built-in samples', icon: Music2, accent: 'text-violet-300' },
+                      { label: 'Shared Favorites', value: String(sharedFavIds.length), sub: `${myFavs.length} yours · ${partnerFavs.length} partner`, icon: Heart, accent: 'text-pink-300' },
+                      { label: 'Time Together', value: formatDurationLong(presence.totalTogetherSec), sub: 'Synced listening', icon: Clock, accent: 'text-fuchsia-300' },
+                      { label: 'Room Presence', value: presence.listeningTogether ? 'Live' : (partnerPresence.online ? 'Ready' : 'Solo'), sub: partnerPresence.inRoom ? `${partnerUser.displayName} in room` : partnerPresence.online ? `${partnerUser.displayName} online` : `${partnerUser.displayName} away`, icon: Sparkles, accent: 'text-emerald-300' },
+                    ]).map(stat => {
+                      const Icon = stat.icon
+                      return (
+                        <div key={stat.label} className="surface-elevated rounded-2xl p-4">
+                          <div className="flex items-center justify-between gap-2 mb-2">
+                            <span className="text-[11px] font-medium text-zinc-400 truncate">{stat.label}</span>
+                            <Icon size={14} className={`${stat.accent} shrink-0`} />
+                          </div>
+                          <p className="text-xl font-bold text-white tabular-nums tracking-tight">{stat.value}</p>
+                          <p className="text-[11px] text-zinc-500 mt-0.5 truncate">{stat.sub}</p>
+                        </div>
+                      )
+                    })}
+                  </section>
+
+                  {/* Balanced 2-Column Track Cards */}
+                  <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
+                    {ourSongsPlaylist && (
+                      <section className="surface-elevated rounded-3xl p-5 flex flex-col gap-3">
+                        <div className="flex items-center justify-between gap-3 pb-2 border-b border-white/[0.055]">
+                          <div className="min-w-0">
+                            <h3 className="text-[15px] font-semibold text-white truncate">{ourSongsPlaylist.name}</h3>
+                            <p className="text-[11.5px] text-zinc-400 truncate mt-0.5">{ourSongsPlaylist.description}</p>
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() => setView(`playlist:${ourSongsPlaylist.id}`)}
+                            className="inline-flex items-center gap-1 text-[11.5px] text-pink-300 hover:text-pink-200 font-semibold shrink-0 cursor-pointer"
+                          >
+                            Open <ArrowRight size={12} />
+                          </button>
+                        </div>
+                        <div className="space-y-0.5">
+                          {ourSongsPlaylist.songIds.slice(0, 4).map((id, i) => {
+                            const s = room.songs.find(x => x.id === id)
+                            return s ? renderSongRow(s, ourSongsPlaylist.songIds, null, i, true) : null
+                          })}
+                          {ourSongsPlaylist.songIds.length === 0 && (
+                            <p className="text-xs text-zinc-500 py-6 text-center">Save your special songs here with the + button.</p>
+                          )}
+                        </div>
+                      </section>
+                    )}
+
+                    <section className="surface-elevated rounded-3xl p-5 flex flex-col gap-3">
+                      <div className="flex items-center justify-between gap-3 pb-2 border-b border-white/[0.055]">
+                        <div className="min-w-0">
+                          <h3 className="text-[15px] font-semibold text-white truncate">Recently Played</h3>
+                          <p className="text-[11.5px] text-zinc-400 truncate mt-0.5">Pick up where you left off</p>
+                        </div>
                         <button
                           type="button"
                           onClick={() => setView('library')}
-                          className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl glass-card text-sm font-medium text-zinc-200 cursor-pointer"
+                          className="inline-flex items-center gap-1 text-[11.5px] text-pink-300 hover:text-pink-200 font-semibold shrink-0 cursor-pointer"
                         >
-                          <Library size={15} /> Browse Library ({room.songs.length})
+                          All songs <ArrowRight size={12} />
                         </button>
                       </div>
-                    </div>
-
-                    {/* Dual Presence Card */}
-                    <div className="flex flex-col gap-3 shrink-0 lg:w-64">
-                      {([
-                        { user: users.Shyam, p: presence.Shyam },
-                        { user: users.Penguin, p: presence.Penguin },
-                      ]).map(({ user, p }) => (
-                        <div key={user.id} className="glass-card rounded-2xl p-3 flex items-center gap-3">
-                          <Avatar user={user} size="sm" online={p.online} inRoom={p.inRoom} glow={presence.listeningTogether} />
-                          <div className="min-w-0">
-                            <p className="text-sm font-semibold text-white truncate">{user.displayName}</p>
-                            <p className="text-[11px] text-zinc-400 truncate">
-                              {p.inRoom ? '🎧 In the room' : p.online ? '🟢 Online' : 'Offline'}
-                            </p>
-                          </div>
-                        </div>
-                      ))}
-                    </div>
-                  </div>
-                </section>
-
-                {/* Currently Playing Card */}
-                {room.currentSong && (
-                  <section className="glass-card rounded-3xl p-5 flex flex-col sm:flex-row items-start sm:items-center gap-5">
-                    <button type="button" onClick={() => setPlayerExpanded(true)} className="shrink-0 cursor-pointer">
-                      <Artwork song={room.currentSong} size="lg" spinning={room.playback.isPlaying} />
-                    </button>
-                    <div className="min-w-0 flex-1">
-                      <span className="text-[10px] font-bold uppercase tracking-widest text-pink-300">
-                        {room.playback.isPlaying ? 'Now Playing Together' : 'Paused Together'}
-                      </span>
-                      <h3 className="text-xl font-semibold text-white truncate mt-0.5">{room.currentSong.title}</h3>
-                      <p className="text-sm text-zinc-400 truncate">{room.currentSong.artist} · {room.currentSong.album}</p>
-                    </div>
-                    <button
-                      type="button"
-                      onClick={room.togglePlay}
-                      className="px-5 py-2.5 rounded-xl bg-white/10 hover:bg-white/15 text-white text-sm font-semibold inline-flex items-center gap-2 transition cursor-pointer shrink-0"
-                    >
-                      {room.playback.isPlaying ? <><Pause size={15} fill="currentColor" /> Pause</> : <><Play size={15} fill="currentColor" /> Resume</>}
-                    </button>
-                  </section>
-                )}
-
-                {/* Featured Playlist + Quick Favorites */}
-                <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
-                  {ourSongsPlaylist && (
-                    <section className="glass-card rounded-3xl p-5 flex flex-col gap-3">
-                      <div className="flex items-center justify-between">
-                        <div>
-                          <h3 className="text-base font-semibold text-white">{ourSongsPlaylist.name}</h3>
-                          <p className="text-xs text-zinc-400">{ourSongsPlaylist.description}</p>
-                        </div>
-                        <button
-                          type="button"
-                          onClick={() => setView(`playlist:${ourSongsPlaylist.id}`)}
-                          className="text-xs text-pink-300 hover:text-pink-200 font-semibold cursor-pointer"
-                        >
-                          Open →
-                        </button>
-                      </div>
-                      <div className="space-y-1">
-                        {ourSongsPlaylist.songIds.slice(0, 3).map((id, i) => {
-                          const s = room.songs.find(x => x.id === id)
-                          return s ? renderSongRow(s, ourSongsPlaylist.songIds, null, i) : null
-                        })}
-                        {ourSongsPlaylist.songIds.length === 0 && (
-                          <p className="text-xs text-zinc-500 py-4 text-center">Add your special songs from the library with the + button.</p>
+                      <div className="space-y-0.5">
+                        {(recentSongs.length ? recentSongs : room.songs).slice(0, 4).map((s, i) =>
+                          renderSongRow(s, room.songs.map(x => x.id), null, i, true),
                         )}
                       </div>
                     </section>
-                  )}
-
-                  <section className="glass-card rounded-3xl p-5 flex flex-col gap-3">
-                    <div className="flex items-center justify-between">
-                      <div>
-                        <h3 className="text-base font-semibold text-white">Recently Played</h3>
-                        <p className="text-xs text-zinc-400">Your latest shared listening moments</p>
-                      </div>
-                      <button
-                        type="button"
-                        onClick={() => setView('favorites')}
-                        className="text-xs text-pink-300 hover:text-pink-200 font-semibold cursor-pointer"
-                      >
-                        Favorites ({myFavs.length}) →
-                      </button>
-                    </div>
-                    <div className="space-y-1">
-                      {(recentSongs.length ? recentSongs : room.songs).slice(0, 3).map((s, i) =>
-                        renderSongRow(s, room.songs.map(x => x.id), null, i),
-                      )}
-                    </div>
-                  </section>
-                </div>
-              </motion.div>
-            )}
-
-            {/* MUSIC LIBRARY */}
-            {view === 'library' && (
-              <motion.div initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} className="space-y-5 max-w-5xl mx-auto">
-                <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
-                  <div>
-                    <h2 className="font-serif text-3xl font-semibold text-white">Music Library</h2>
-                    <p className="text-sm text-zinc-400 mt-1">
-                      {room.songs.length} songs · {room.driveEnabled ? 'Streamed privately from Google Drive' : 'Built-in sample tracks (connect Google Drive to stream your MP3/WAV/M4A library)'}
-                    </p>
                   </div>
-                  <div className="flex items-center gap-2">
+                </motion.div>
+              )}
+
+              {/* MUSIC LIBRARY */}
+              {view === 'library' && (
+                <motion.div initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} className="space-y-5">
+                  <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
+                    <div>
+                      <h2 className="font-serif text-3xl sm:text-4xl font-semibold text-white tracking-tight">Music Library</h2>
+                      <p className="text-[13px] text-zinc-400 mt-1">
+                        {room.songs.length} tracks · {room.driveEnabled ? 'Streamed privately from Google Drive' : 'Built-in sample tracks'}
+                      </p>
+                    </div>
                     <button
                       type="button"
                       onClick={() => setShowUpload(true)}
-                      className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-gradient-to-r from-violet-600 to-pink-500 text-white text-xs font-semibold cursor-pointer"
+                      className="inline-flex items-center justify-center gap-2 h-10 px-4 rounded-xl bg-gradient-to-r from-violet-600 to-pink-500 text-white text-xs font-semibold shadow-[0_8px_24px_rgba(236,72,153,0.3)] hover:brightness-110 transition cursor-pointer shrink-0"
                     >
                       <Upload size={14} /> Upload Song
                     </button>
                   </div>
-                </div>
 
-                {/* Search & Category Chips */}
-                <div className="flex flex-col sm:flex-row gap-3">
-                  <div className="relative flex-1">
-                    <Search size={16} className="absolute left-3.5 top-1/2 -translate-y-1/2 text-zinc-500" />
-                    <input
-                      value={search}
-                      onChange={e => setSearch(e.target.value)}
-                      placeholder="Search songs, artists, albums…"
-                      className="w-full h-11 pl-10 pr-4 rounded-xl bg-white/[0.05] border border-white/10 text-sm text-white placeholder-zinc-500 focus:outline-none focus:border-pink-400/60"
-                    />
+                  {/* Search & Filter Chips */}
+                  <div className="flex flex-col sm:flex-row gap-2.5">
+                    <div className="relative flex-1">
+                      <Search size={15} className="absolute left-3.5 top-1/2 -translate-y-1/2 text-zinc-500" />
+                      <input
+                        value={search}
+                        onChange={e => setSearch(e.target.value)}
+                        placeholder="Search songs, artists, albums…"
+                        className="w-full h-10 pl-10 pr-4 rounded-xl bg-white/[0.04] border border-white/[0.08] text-[13px] text-white placeholder-zinc-500 focus:outline-none focus:bg-white/[0.06] focus:border-pink-400/55 transition"
+                      />
+                    </div>
+                    <div className="flex gap-1.5 overflow-x-auto pb-0.5">
+                      {categories.map(cat => (
+                        <button
+                          key={cat}
+                          type="button"
+                          onClick={() => setCategory(cat)}
+                          className={`px-3.5 h-10 rounded-xl text-xs font-semibold whitespace-nowrap transition cursor-pointer ${
+                            category === cat
+                              ? 'bg-white text-[#090612] shadow-md'
+                              : 'glass-btn text-zinc-400 hover:text-white'
+                          }`}
+                        >
+                          {cat}
+                        </button>
+                      ))}
+                    </div>
                   </div>
-                  <div className="flex gap-1.5 overflow-x-auto pb-1">
-                    {categories.map(cat => (
+
+                  <div className="surface-elevated rounded-3xl p-3 sm:p-4">
+                    {filteredSongs.length === 0 ? (
+                      <p className="text-center text-sm text-zinc-500 py-12">No songs match your search.</p>
+                    ) : (
+                      <>
+                        {renderTracklistHeader()}
+                        <div className="space-y-0.5">
+                          {filteredSongs.map((song, i) => renderSongRow(song, filteredSongs.map(s => s.id), null, i))}
+                        </div>
+                      </>
+                    )}
+                  </div>
+                </motion.div>
+              )}
+
+              {/* FAVORITES */}
+              {view === 'favorites' && (
+                <motion.div initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} className="space-y-5">
+                  <div>
+                    <h2 className="font-serif text-3xl sm:text-4xl font-semibold text-white tracking-tight">Favorites <span className="text-pink-400">❤️</span></h2>
+                    <p className="text-[13px] text-zinc-400 mt-1">Songs loved by you, {partnerUser.displayName}, or both of you.</p>
+                  </div>
+
+                  <div className="inline-flex p-1 rounded-xl bg-white/[0.04] ring-1 ring-inset ring-white/[0.07]">
+                    {([
+                      { id: 'shared', label: `Shared · ${sharedFavIds.length}` },
+                      { id: 'mine', label: `${meUser.displayName} · ${myFavs.length}` },
+                      { id: 'partner', label: `${partnerUser.displayName} · ${partnerFavs.length}` },
+                    ] as const).map(tab => (
                       <button
-                        key={cat}
+                        key={tab.id}
                         type="button"
-                        onClick={() => setCategory(cat)}
-                        className={`px-3.5 h-11 rounded-xl text-xs font-semibold whitespace-nowrap transition cursor-pointer ${
-                          category === cat
-                            ? 'bg-gradient-to-r from-violet-600/80 to-pink-500/80 text-white'
-                            : 'glass-card text-zinc-400 hover:text-white'
+                        onClick={() => setFavTab(tab.id)}
+                        className={`px-3.5 py-1.5 rounded-lg text-xs font-semibold tabular-nums transition cursor-pointer ${
+                          favTab === tab.id ? 'bg-white text-[#090612] shadow-sm' : 'text-zinc-400 hover:text-white'
                         }`}
                       >
-                        {cat}
+                        {tab.label}
                       </button>
                     ))}
                   </div>
-                </div>
 
-                <div className="glass-panel rounded-3xl p-2 sm:p-3 space-y-1">
-                  {filteredSongs.length === 0 ? (
-                    <p className="text-center text-sm text-zinc-500 py-10">No songs match your search.</p>
-                  ) : (
-                    filteredSongs.map((song, i) => renderSongRow(song, filteredSongs.map(s => s.id), null, i))
-                  )}
-                </div>
-              </motion.div>
-            )}
+                  <div className="surface-elevated rounded-3xl p-3 sm:p-4">
+                    {(() => {
+                      const ids = favTab === 'shared' ? sharedFavIds : favTab === 'mine' ? myFavs : partnerFavs
+                      const list = ids.map(id => room.songs.find(s => s.id === id)).filter((s): s is Song => Boolean(s))
+                      return list.length === 0 ? (
+                        <p className="text-center text-sm text-zinc-500 py-12">Tap the heart icon on any song to save it here.</p>
+                      ) : (
+                        <>
+                          {renderTracklistHeader()}
+                          <div className="space-y-0.5">{list.map((s, i) => renderSongRow(s, ids, null, i))}</div>
+                        </>
+                      )
+                    })()}
+                  </div>
+                </motion.div>
+              )}
 
-            {/* FAVORITES */}
-            {view === 'favorites' && (
-              <motion.div initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} className="space-y-5 max-w-5xl mx-auto">
-                <div>
-                  <h2 className="font-serif text-3xl font-semibold text-white">Favorite Songs ❤️</h2>
-                  <p className="text-sm text-zinc-400 mt-1">Songs loved by you, {partnerUser.displayName}, or both of you.</p>
-                </div>
-
-                <div className="flex gap-2">
-                  {([
-                    { id: 'shared', label: `Shared (${sharedFavIds.length})` },
-                    { id: 'mine', label: `${meUser.displayName}'s (${myFavs.length})` },
-                    { id: 'partner', label: `${partnerUser.displayName}'s (${partnerFavs.length})` },
-                  ] as const).map(tab => (
-                    <button
-                      key={tab.id}
-                      type="button"
-                      onClick={() => setFavTab(tab.id)}
-                      className={`px-4 py-2 rounded-xl text-xs font-semibold transition cursor-pointer ${
-                        favTab === tab.id ? 'bg-gradient-to-r from-violet-600 to-pink-500 text-white' : 'glass-card text-zinc-400 hover:text-white'
-                      }`}
-                    >
-                      {tab.label}
-                    </button>
-                  ))}
-                </div>
-
-                <div className="glass-panel rounded-3xl p-2 sm:p-3 space-y-1">
-                  {(() => {
-                    const ids = favTab === 'shared' ? sharedFavIds : favTab === 'mine' ? myFavs : partnerFavs
-                    const list = ids.map(id => room.songs.find(s => s.id === id)).filter((s): s is Song => Boolean(s))
-                    return list.length === 0 ? (
-                      <p className="text-center text-sm text-zinc-500 py-10">Tap the heart icon on any song to save it here.</p>
-                    ) : list.map((s, i) => renderSongRow(s, ids, null, i))
-                  })()}
-                </div>
-              </motion.div>
-            )}
-
-            {/* PLAYLIST DETAIL */}
-            {activePlaylist && (
-              <motion.div initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} className="space-y-5 max-w-5xl mx-auto">
-                <div className="glass-panel rounded-3xl p-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-                  <div className="flex items-center gap-4">
-                    <div className="w-16 h-16 rounded-2xl bg-gradient-to-br from-violet-600 via-fuchsia-500 to-rose-500 flex items-center justify-center shadow-lg shrink-0">
-                      <ListMusic size={28} className="text-white" />
+              {/* PLAYLIST DETAIL */}
+              {activePlaylist && (
+                <motion.div initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} className="space-y-5">
+                  <div
+                    className="relative overflow-hidden rounded-[26px] border border-white/[0.08] p-6 sm:p-7 flex flex-col sm:flex-row sm:items-center justify-between gap-5"
+                    style={{
+                      background: `radial-gradient(ellipse 60% 90% at 15% 20%, ${heroFrom}35, transparent 65%), linear-gradient(145deg, rgba(22,16,38,0.88) 0%, rgba(11,8,20,0.94) 100%)`,
+                    }}
+                  >
+                    <div className="flex items-center gap-4 min-w-0">
+                      <div className="w-20 h-20 rounded-2xl bg-gradient-to-br from-violet-500 via-fuchsia-500 to-rose-500 flex items-center justify-center shadow-[0_12px_32px_rgba(236,72,153,0.35)] ring-1 ring-white/20 shrink-0">
+                        <ListMusic size={32} className="text-white" />
+                      </div>
+                      <div className="min-w-0">
+                        <p className="text-[10px] font-bold uppercase tracking-[0.16em] text-pink-300/90">
+                          {activePlaylist.isSystem ? 'Shared Playlist' : 'Playlist'}
+                        </p>
+                        <h2 className="font-serif text-2xl sm:text-4xl font-semibold text-white truncate mt-0.5">{activePlaylist.name}</h2>
+                        <p className="text-xs text-zinc-400 mt-1 tabular-nums">
+                          {activePlaylist.songIds.length} songs{playlistDurationSec > 0 ? ` · ${formatDurationLong(playlistDurationSec)}` : ''}
+                          {activePlaylist.description ? ` · ${activePlaylist.description}` : ''}
+                        </p>
+                      </div>
                     </div>
-                    <div>
-                      <h2 className="font-serif text-2xl sm:text-3xl font-semibold text-white">{activePlaylist.name}</h2>
-                      <p className="text-xs text-zinc-400 mt-1">{activePlaylist.description || `${activePlaylist.songIds.length} songs`}</p>
+                    <div className="flex items-center gap-2 shrink-0">
+                      {activePlaylist.songIds.length > 0 && (
+                        <button
+                          type="button"
+                          onClick={() => room.playSong(activePlaylist.songIds[0], activePlaylist.songIds, activePlaylist.id)}
+                          className="inline-flex items-center gap-2 h-10 px-5 rounded-xl bg-white text-[#090612] text-sm font-semibold hover:scale-[1.02] active:scale-[0.98] transition shadow-lg cursor-pointer"
+                        >
+                          <Play size={15} fill="currentColor" /> Play All
+                        </button>
+                      )}
+                      {!activePlaylist.isSystem && (
+                        <button
+                          type="button"
+                          onClick={async () => { await room.deletePlaylist(activePlaylist.id); setView('home') }}
+                          className="w-10 h-10 rounded-xl glass-btn text-zinc-400 hover:text-rose-400 flex items-center justify-center cursor-pointer"
+                          aria-label="Delete playlist"
+                        >
+                          <Trash2 size={16} />
+                        </button>
+                      )}
                     </div>
                   </div>
-                  <div className="flex items-center gap-2">
-                    {activePlaylist.songIds.length > 0 && (
-                      <button
-                        type="button"
-                        onClick={() => room.playSong(activePlaylist.songIds[0], activePlaylist.songIds, activePlaylist.id)}
-                        className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-gradient-to-r from-violet-600 to-pink-500 text-white text-sm font-semibold cursor-pointer"
-                      >
-                        <Play size={15} fill="currentColor" /> Play All
-                      </button>
-                    )}
-                    {!activePlaylist.isSystem && (
-                      <button
-                        type="button"
-                        onClick={async () => { await room.deletePlaylist(activePlaylist.id); setView('home') }}
-                        className="p-2.5 rounded-xl glass-card text-zinc-400 hover:text-rose-400 cursor-pointer"
-                        aria-label="Delete playlist"
-                      >
-                        <Trash2 size={16} />
-                      </button>
+
+                  <div className="surface-elevated rounded-3xl p-3 sm:p-4">
+                    {activePlaylist.songIds.length === 0 ? (
+                      <p className="text-center text-sm text-zinc-500 py-12">This playlist is empty — add songs from the Music Library using +.</p>
+                    ) : (
+                      <>
+                        {renderTracklistHeader()}
+                        <div className="space-y-0.5">
+                          {activePlaylist.songIds.map((id, i) => {
+                            const s = room.songs.find(x => x.id === id)
+                            return s ? renderSongRow(s, activePlaylist.songIds, activePlaylist.id, i) : null
+                          })}
+                        </div>
+                      </>
                     )}
                   </div>
-                </div>
-
-                <div className="glass-panel rounded-3xl p-2 sm:p-3 space-y-1">
-                  {activePlaylist.songIds.length === 0 ? (
-                    <p className="text-center text-sm text-zinc-500 py-10">This playlist is empty — add songs from the Music Library using +.</p>
-                  ) : (
-                    activePlaylist.songIds.map((id, i) => {
-                      const s = room.songs.find(x => x.id === id)
-                      return s ? renderSongRow(s, activePlaylist.songIds, activePlaylist.id, i) : null
-                    })
-                  )}
-                </div>
-              </motion.div>
-            )}
+                </motion.div>
+              )}
+            </div>
           </div>
         </main>
 
         {/* Desktop Right Chat Dock */}
-        <aside className="hidden lg:flex w-80 xl:w-88 shrink-0 border-l border-white/[0.07] bg-black/25 backdrop-blur-xl flex-col min-h-0">
+        <aside className="hidden lg:flex w-[320px] xl:w-[344px] shrink-0 border-l border-white/[0.065] bg-[#07050e]/75 backdrop-blur-xl flex-col min-h-0">
           <ChatPanel
             me={room.me}
             partner={partnerUser}
@@ -799,12 +964,12 @@ export default function App() {
         {/* Mobile Chat Slide-Over Drawer */}
         <AnimatePresence>
           {chatOpenMobile && (
-            <div className="fixed inset-0 z-50 lg:hidden bg-black/60 backdrop-blur-sm flex justify-end" onClick={() => setChatOpenMobile(false)}>
+            <div className="fixed inset-0 z-50 lg:hidden bg-black/65 backdrop-blur-sm flex justify-end" onClick={() => setChatOpenMobile(false)}>
               <motion.aside
                 initial={{ x: '100%' }}
                 animate={{ x: 0 }}
                 exit={{ x: '100%' }}
-                transition={{ type: 'spring', damping: 28, stiffness: 280 }}
+                transition={{ type: 'spring', damping: 30, stiffness: 300 }}
                 onClick={e => e.stopPropagation()}
                 className="w-full max-w-sm h-full glass-panel border-y-0 border-r-0"
               >
@@ -826,7 +991,7 @@ export default function App() {
         </AnimatePresence>
       </div>
 
-      {/* Persistent Now Playing Bar */}
+      {/* Persistent Bottom Player Dock */}
       <PlayerBar
         song={room.currentSong}
         playback={room.playback}
@@ -873,7 +1038,7 @@ export default function App() {
         />
       )}
 
-      {/* Subtle corner close helper if playlist menu left open */}
+      {/* Click-outside closer for playlist popover */}
       {playlistMenuSongId && (
         <button
           type="button"
