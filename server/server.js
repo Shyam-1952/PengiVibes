@@ -29,6 +29,16 @@ const STREAM_TOKEN_TTL_MS = 2 * 60 * 60 * 1000
 const AUTH_LOCKOUT_WINDOW_MS = 15 * 60 * 1000
 const AUTH_MAX_FAILS_IP = 60
 const AUTH_MAX_FAILS_ACCOUNT = 12
+const MAX_PASSWORD_LEN = 128
+const MAX_WS_MSGS_PER_WINDOW = 40
+const WS_FLOOD_WINDOW_MS = 5000
+const SERVER_START_MS = Date.now()
+const AUDIO_EXT_ALLOWLIST = new Set(['.mp3', '.wav', '.m4a', '.flac', '.ogg', '.aac', '.opus', '.webm'])
+const AUDIO_MIME_ALLOWLIST = new Set([
+  'audio/mpeg', 'audio/mp3', 'audio/wav', 'audio/x-wav', 'audio/wave',
+  'audio/mp4', 'audio/x-m4a', 'audio/m4a', 'audio/aac', 'audio/flac',
+  'audio/x-flac', 'audio/ogg', 'audio/opus', 'audio/webm',
+])
 
 const ACCOUNT_IDS = ['Shyam', 'Penguin']
 const SHYAM_PASSWORD = process.env.SHYAM_PASSWORD || (process.env.NODE_ENV === 'production' ? '' : 'shyam123')
@@ -37,10 +47,15 @@ if (!SHYAM_PASSWORD || !PENGUIN_PASSWORD) {
   throw new Error('Set SHYAM_PASSWORD and PENGUIN_PASSWORD in production before starting PengiVibes.')
 }
 
-const sessionSecret = crypto
+// Cryptographic key separation via HKDF-SHA256: session tokens and audio stream tokens
+// use distinct derived signing keys so neither token class can ever forge the other.
+const masterKeyMaterial = crypto
   .createHash('sha256')
   .update(process.env.SESSION_SECRET || `pengivibes-v1\0${SHYAM_PASSWORD}\0${PENGUIN_PASSWORD}`)
   .digest()
+const sessionSigningKey = Buffer.from(crypto.hkdfSync('sha256', masterKeyMaterial, Buffer.from('pengivibes-session-salt'), Buffer.from('session-token-v2'), 32))
+const streamSigningKey = Buffer.from(crypto.hkdfSync('sha256', masterKeyMaterial, Buffer.from('pengivibes-stream-salt'), Buffer.from('stream-token-v2'), 32))
+const DUMMY_SCRYPT_HASH = `${crypto.randomBytes(16).toString('hex')}:${crypto.scryptSync('dummy-timing-guard', Buffer.alloc(16, 1), 64).toString('hex')}`
 
 // Allow all network origins (mobile browsers, PWAs, WebViews, LAN, GitHub Pages).
 // All private routes remain strictly protected by HMAC session & stream tokens.
@@ -57,6 +72,33 @@ let lastStateDriveSavedAt = 0
 const usersSockets = new Map() // userId -> Set<WebSocket>
 const authFailIp = new Map()
 const authFailAcct = new Map()
+const apiRateMap = new Map() // key -> timestamps[]
+
+const safeDecode = raw => {
+  try { return decodeURIComponent(raw) } catch { return null }
+}
+
+const stripControlChars = (str, maxLen = 2000) =>
+  String(str || '').replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/g, '').trim().slice(0, maxLen)
+
+const checkRateLimit = (map, key, max, windowMs) => {
+  const now = Date.now()
+  const list = (map.get(key) || []).filter(ts => ts > now - windowMs)
+  if (list.length >= max) {
+    map.set(key, list)
+    return false
+  }
+  list.push(now)
+  map.set(key, list.slice(-Math.max(max + 5, 20)))
+  return true
+}
+
+const safeLog = (level, event, meta = {}) => {
+  const entry = { ts: new Date().toISOString(), level, event, ...meta }
+  if (level === 'error') console.error(JSON.stringify(entry))
+  else if (level === 'warn') console.warn(JSON.stringify(entry))
+  else console.log(JSON.stringify(entry))
+}
 
 const constantTimeEqual = (a, b) => {
   const ha = crypto.createHash('sha256').update(String(a)).digest()
@@ -83,6 +125,7 @@ const verifyPasswordHash = (plain, stored) => {
 }
 
 const verifyUserPassword = (userId, plain) => {
+  if (typeof plain !== 'string' || plain.length === 0 || plain.length > MAX_PASSWORD_LEN) return false
   const storedHash = db.state.users[userId]?.passwordHash
   if (storedHash) return verifyPasswordHash(plain, storedHash)
   return constantTimeEqual(plain, envPasswords[userId])
@@ -121,23 +164,33 @@ const recordFail = (ip, acct) => {
   if (acct) authFailAcct.set(acct, [...(authFailAcct.get(acct) || []), now].slice(-50))
 }
 
-const signToken = payloadObj => {
-  const payload = Buffer.from(JSON.stringify(payloadObj)).toString('base64url')
-  const sig = crypto.createHmac('sha256', sessionSecret).update(payload).digest('base64url')
+const signToken = (payloadObj, key) => {
+  const enriched = {
+    iss: 'pengivibes',
+    aud: 'pengivibes-client',
+    iat: Date.now(),
+    jti: crypto.randomUUID(),
+    ...payloadObj,
+  }
+  const payload = Buffer.from(JSON.stringify(enriched)).toString('base64url')
+  const sig = crypto.createHmac('sha256', key).update(payload).digest('base64url')
   return `${payload}.${sig}`
 }
 
-const verifyToken = token => {
-  if (typeof token !== 'string') return null
-  const [payload, sig] = token.split('.')
+const verifyToken = (token, key) => {
+  if (typeof token !== 'string' || token.length > 2048) return null
+  const parts = token.split('.')
+  if (parts.length !== 2) return null
+  const [payload, sig] = parts
   if (!payload || !sig) return null
-  const expected = crypto.createHmac('sha256', sessionSecret).update(payload).digest('base64url')
+  const expected = crypto.createHmac('sha256', key).update(payload).digest('base64url')
   const sb = Buffer.from(sig)
   const eb = Buffer.from(expected)
   if (sb.length !== eb.length || !crypto.timingSafeEqual(sb, eb)) return null
   try {
     const parsed = JSON.parse(Buffer.from(payload, 'base64url').toString('utf8'))
-    if (!parsed || typeof parsed.exp !== 'number' || parsed.exp <= Date.now()) return null
+    if (!parsed || parsed.iss !== 'pengivibes' || parsed.aud !== 'pengivibes-client') return null
+    if (typeof parsed.exp !== 'number' || parsed.exp <= Date.now()) return null
     return parsed
   } catch {
     return null
@@ -149,10 +202,10 @@ const createSessionToken = userId => signToken({
   user: userId,
   pv: db.state.users[userId]?.passwordChangedAt || 0,
   exp: Date.now() + SESSION_TTL_MS,
-})
+}, sessionSigningKey)
 
 const verifySessionToken = token => {
-  const p = verifyToken(token)
+  const p = verifyToken(token, sessionSigningKey)
   if (!p || p.purpose !== 'session' || !ACCOUNT_IDS.includes(p.user)) return null
   if ((p.pv || 0) < (db.state.users[p.user]?.passwordChangedAt || 0)) return null
   return { user: p.user }
@@ -163,10 +216,10 @@ const createStreamToken = (userId, songId) => signToken({
   user: userId,
   songId,
   exp: Date.now() + STREAM_TOKEN_TTL_MS,
-})
+}, streamSigningKey)
 
 const verifyStreamToken = (token, songId) => {
-  const p = verifyToken(token)
+  const p = verifyToken(token, streamSigningKey)
   if (!p || p.purpose !== 'audio_stream' || !ACCOUNT_IDS.includes(p.user) || p.songId !== songId) return null
   return { user: p.user }
 }
@@ -568,10 +621,16 @@ function warmAudioCache(driveFileId, maxSizeBytes = 60 * 1024 * 1024) {
   audioCacheInflight.set(driveFileId, task)
 }
 
-function setSecurityHeaders(req, res) {
+function setSecurityHeaders(req, res, requestId) {
+  if (requestId) res.setHeader('X-Request-Id', requestId)
   res.setHeader('X-Content-Type-Options', 'nosniff')
   res.setHeader('X-Frame-Options', 'DENY')
   res.setHeader('Referrer-Policy', 'no-referrer')
+  res.setHeader('X-Permitted-Cross-Domain-Policies', 'none')
+  res.setHeader('Permissions-Policy', 'camera=(), microphone=(), geolocation=(), interest-cohort=()')
+  if (process.env.NODE_ENV === 'production') {
+    res.setHeader('Strict-Transport-Security', 'max-age=31536000; includeSubDomains')
+  }
   // Required for cross-origin mobile/desktop audio & thumbnail streaming from GitHub Pages/PWA
   res.setHeader('Cross-Origin-Resource-Policy', 'cross-origin')
   const origin = req.headers.origin
@@ -579,7 +638,7 @@ function setSecurityHeaders(req, res) {
   res.setHeader('Vary', 'Origin')
   res.setHeader('Access-Control-Allow-Methods', 'GET, POST, PATCH, DELETE, OPTIONS, HEAD')
   res.setHeader('Access-Control-Allow-Headers', 'Authorization, Content-Type, Range')
-  res.setHeader('Access-Control-Expose-Headers', 'Content-Range, Content-Length, Accept-Ranges')
+  res.setHeader('Access-Control-Expose-Headers', 'Content-Range, Content-Length, Accept-Ranges, X-Request-Id')
   res.setHeader('Access-Control-Max-Age', '86400')
 }
 
@@ -669,64 +728,82 @@ function streamLocalFileWithRange(req, res, filePath, contentType) {
 }
 
 const server = http.createServer(async (req, res) => {
-  setSecurityHeaders(req, res)
-  if (req.method === 'OPTIONS') {
-    if (req.headers.origin && !isAllowedOrigin(req.headers.origin)) { sendJson(res, 403, { error: 'Origin not allowed' }); return }
-    res.writeHead(204).end(); return
-  }
-
-  let parsedUrl
-  try { parsedUrl = new URL(req.url || '/', `http://${req.headers.host || 'localhost'}`) }
-  catch { sendJson(res, 400, { error: 'Invalid URL' }); return }
-  const pathname = parsedUrl.pathname
-
-  if (pathname.startsWith('/api/') && req.headers.origin && !isAllowedOrigin(req.headers.origin)) {
-    sendJson(res, 403, { error: 'Origin not allowed' }); return
-  }
-
-  if (req.method === 'GET' && (pathname === '/' || pathname === '/healthz')) {
-    sendJson(res, 200, {
-      ok: true,
-      app: 'PengiVibes',
-      driveEnabled: drive.isEnabled(),
-      usersDriveSynced,
-      stateDriveSynced,
-      songsCount: db.state.songs.length,
-    })
-    return
-  }
-
-  if (req.method === 'POST' && pathname === '/api/auth/login') {
-    const ip = getClientIp(req)
-    const body = await readJson(req, res, 8 * 1024)
-    if (!body) return
-    const userId = resolveUserId(body.username)
-    const lockIp = checkLockout(authFailIp, ip, AUTH_MAX_FAILS_IP)
-    const lockAcct = userId ? checkLockout(authFailAcct, userId, AUTH_MAX_FAILS_ACCOUNT) : { allowed: true }
-    if (!lockIp.allowed || !lockAcct.allowed) {
-      sendJson(res, 429, { error: 'Too many failed attempts. Please wait before trying again.' }); return
+  const requestId = crypto.randomUUID().slice(0, 12)
+  setSecurityHeaders(req, res, requestId)
+  try {
+    if (req.method === 'OPTIONS') {
+      res.writeHead(204).end(); return
     }
-    if (!userId || !body.password || !verifyUserPassword(userId, String(body.password))) {
-      recordFail(ip, userId)
-      sendJson(res, 401, { error: 'Only Shyam and Penguin can enter this private room.' }); return
-    }
-    authFailAcct.delete(userId)
-    db.state.users[userId].lastSeenAt = Date.now()
-    db.scheduleSave()
-    const token = createSessionToken(userId)
-    sendJson(res, 200, { ok: true, user: userId, token, bootstrap: buildBootstrap(userId) })
-    return
-  }
 
-  // Audio & Thumbnail streaming use short-lived scoped stream tokens in query strings
-  if (req.method === 'GET' && (pathname.startsWith('/api/audio/') || pathname.startsWith('/api/thumb/'))) {
-    const isAudio = pathname.startsWith('/api/audio/')
-    const songId = decodeURIComponent(pathname.slice(isAudio ? '/api/audio/'.length : '/api/thumb/'.length))
-    const qToken = parsedUrl.searchParams.get('token') || ''
-    const authHeader = req.headers.authorization || ''
-    const session = (authHeader.startsWith('Bearer ') ? verifySessionToken(authHeader.slice(7).trim()) : null)
-      || verifyStreamToken(qToken, songId)
-    if (!session) { sendJson(res, 401, { error: 'Unauthorized stream token' }); return }
+    let parsedUrl
+    try { parsedUrl = new URL(req.url || '/', `http://${req.headers.host || 'localhost'}`) }
+    catch { sendJson(res, 400, { error: 'Invalid URL', requestId }); return }
+    const pathname = parsedUrl.pathname
+
+    if (req.method === 'GET' && (pathname === '/' || pathname === '/healthz')) {
+      let cacheBytes = 0
+      try {
+        for (const f of fs.readdirSync(AUDIO_CACHE_DIR)) {
+          if (f.endsWith('.bin')) cacheBytes += fs.statSync(path.join(AUDIO_CACHE_DIR, f)).size
+        }
+      } catch { /* ignore */ }
+      sendJson(res, 200, {
+        ok: true,
+        app: 'PengiVibes',
+        version: '2.0.0',
+        uptimeSec: Math.floor((Date.now() - SERVER_START_MS) / 1000),
+        driveEnabled: drive.isEnabled(),
+        usersDriveSynced,
+        stateDriveSynced,
+        songsCount: db.state.songs.length,
+        activeConnections: wss.clients.size,
+        cacheBytes,
+      })
+      return
+    }
+
+    if (req.method === 'POST' && pathname === '/api/auth/login') {
+      const ip = getClientIp(req)
+      const body = await readJson(req, res, 8 * 1024)
+      if (!body) return
+      const userId = resolveUserId(body.username)
+      const lockIp = checkLockout(authFailIp, ip, AUTH_MAX_FAILS_IP)
+      const lockAcct = userId ? checkLockout(authFailAcct, userId, AUTH_MAX_FAILS_ACCOUNT) : { allowed: true }
+      if (!lockIp.allowed || !lockAcct.allowed) {
+        safeLog('warn', 'auth_lockout', { ip, userId: userId || 'unknown', requestId })
+        sendJson(res, 429, { error: 'Too many failed attempts. Please wait before trying again.', requestId }); return
+      }
+      const pw = typeof body.password === 'string' ? body.password : ''
+      if (!userId) {
+        // Constant-time dummy scrypt to prevent account-name timing side channel
+        verifyPasswordHash(pw.slice(0, MAX_PASSWORD_LEN), DUMMY_SCRYPT_HASH)
+        recordFail(ip, null)
+        sendJson(res, 401, { error: 'Only Shyam and Penguin can enter this private room.', requestId }); return
+      }
+      if (!pw || !verifyUserPassword(userId, pw)) {
+        recordFail(ip, userId)
+        safeLog('warn', 'auth_failed', { ip, userId, requestId })
+        sendJson(res, 401, { error: 'Only Shyam and Penguin can enter this private room.', requestId }); return
+      }
+      authFailAcct.delete(userId)
+      db.state.users[userId].lastSeenAt = Date.now()
+      db.scheduleSave()
+      const token = createSessionToken(userId)
+      safeLog('info', 'auth_success', { ip, userId, requestId })
+      sendJson(res, 200, { ok: true, user: userId, token, bootstrap: buildBootstrap(userId) })
+      return
+    }
+
+    // Audio & Thumbnail streaming use short-lived scoped stream tokens in query strings
+    if (req.method === 'GET' && (pathname.startsWith('/api/audio/') || pathname.startsWith('/api/thumb/'))) {
+      const isAudio = pathname.startsWith('/api/audio/')
+      const songId = safeDecode(pathname.slice(isAudio ? '/api/audio/'.length : '/api/thumb/'.length))
+      if (!songId) { sendJson(res, 400, { error: 'Invalid song ID', requestId }); return }
+      const qToken = parsedUrl.searchParams.get('token') || ''
+      const authHeader = req.headers.authorization || ''
+      const session = (authHeader.startsWith('Bearer ') ? verifySessionToken(authHeader.slice(7).trim()) : null)
+        || verifyStreamToken(qToken, songId)
+      if (!session) { sendJson(res, 401, { error: 'Unauthorized stream token', requestId }); return }
 
     const song = db.state.songs.find(s => s.id === songId)
     if (!song) { sendJson(res, 404, { error: 'Song not found' }); return }
@@ -798,12 +875,15 @@ const server = http.createServer(async (req, res) => {
     }
 
     if (req.method === 'GET' && pathname.startsWith('/api/audio-token/')) {
-      const songId = decodeURIComponent(pathname.slice('/api/audio-token/'.length))
-      if (!songId) { sendJson(res, 400, { error: 'songId required' }); return }
+      const songId = safeDecode(pathname.slice('/api/audio-token/'.length))
+      if (!songId) { sendJson(res, 400, { error: 'songId required', requestId }); return }
       sendJson(res, 200, { songId, streamToken: createStreamToken(userId, songId) }); return
     }
 
     if (req.method === 'POST' && pathname === '/api/drive/sync') {
+      if (!checkRateLimit(apiRateMap, `sync:${userId}`, 10, 60_000)) {
+        sendJson(res, 429, { error: 'Sync rate limit reached. Try again in a minute.', requestId }); return
+      }
       try {
         const usersSync = await syncUsersWithDrive().catch(err => ({ synced: false, error: err.message }))
         const stateSync = await syncStateWithDrive().catch(err => ({ synced: false, error: err.message }))
@@ -820,18 +900,31 @@ const server = http.createServer(async (req, res) => {
       if (!drive.isEnabled()) {
         sendJson(res, 503, { error: 'Connect Google Drive env vars on the server to upload songs.' }); return
       }
+      if (!checkRateLimit(apiRateMap, `upload:${userId}`, 20, 60_000)) {
+        sendJson(res, 429, { error: 'Upload rate limit reached. Please wait a moment.', requestId }); return
+      }
+      const rawName = path.basename(String(parsedUrl.searchParams.get('name') || 'track.mp3'))
+      const ext = path.extname(rawName).toLowerCase()
+      const rawMime = String(parsedUrl.searchParams.get('mimeType') || req.headers['content-type'] || '').split(';')[0].trim().toLowerCase()
+      if (!AUDIO_EXT_ALLOWLIST.has(ext) && !AUDIO_MIME_ALLOWLIST.has(rawMime)) {
+        sendJson(res, 415, { error: 'Only audio files (MP3, WAV, M4A, FLAC, OGG, AAC, OPUS, WEBM) are allowed.', requestId }); return
+      }
+      const resolvedMime = AUDIO_MIME_ALLOWLIST.has(rawMime) ? rawMime : 'audio/mpeg'
       let temp = null
       try {
         temp = await streamToTempFile(req, MAX_AUDIO_UPLOAD_BYTES)
+        if (temp.totalSize < 64) {
+          sendJson(res, 400, { error: 'Uploaded file appears empty or corrupt.', requestId }); return
+        }
         const song = await drive.uploadAudioFromFile({
-          fileName: parsedUrl.searchParams.get('name') || 'track.mp3',
-          mimeType: parsedUrl.searchParams.get('mimeType') || req.headers['content-type'] || 'audio/mpeg',
+          fileName: stripControlChars(rawName, 140) || 'track.mp3',
+          mimeType: resolvedMime,
           filePath: temp.filePath,
           totalSize: temp.totalSize,
-          title: parsedUrl.searchParams.get('title') || '',
-          artist: parsedUrl.searchParams.get('artist') || '',
-          album: parsedUrl.searchParams.get('album') || '',
-          category: parsedUrl.searchParams.get('category') || '',
+          title: stripControlChars(parsedUrl.searchParams.get('title') || '', 80),
+          artist: stripControlChars(parsedUrl.searchParams.get('artist') || '', 80),
+          album: stripControlChars(parsedUrl.searchParams.get('album') || '', 80),
+          category: stripControlChars(parsedUrl.searchParams.get('category') || '', 40),
           uploadedBy: userId,
         })
         if (!db.state.songs.some(s => s.id === song.id)) {
@@ -873,7 +966,8 @@ const server = http.createServer(async (req, res) => {
     }
 
     if (req.method === 'DELETE' && pathname.match(/^\/api\/songs\/[^/]+$/)) {
-      const songId = decodeURIComponent(pathname.slice('/api/songs/'.length))
+      const songId = safeDecode(pathname.slice('/api/songs/'.length))
+      if (!songId) { sendJson(res, 400, { error: 'Invalid song ID', requestId }); return }
       const existing = db.state.songs.find(s => s.id === songId)
       if (!existing) { sendJson(res, 404, { error: 'Song not found' }); return }
       if (existing.source !== 'drive') {
@@ -882,6 +976,8 @@ const server = http.createServer(async (req, res) => {
       if (existing.driveFileId && drive.isEnabled()) {
         try { await drive.trashSong(existing.driveFileId) }
         catch (err) { sendJson(res, 502, { error: err.message || 'Could not delete file from Google Drive' }); return }
+        drive.metaCache?.delete(existing.driveFileId)
+        try { fs.unlinkSync(cachedAudioPath(existing.driveFileId)) } catch { /* ignore */ }
       }
       db.removeSong(songId)
       scheduleStateDriveSave()
@@ -905,7 +1001,9 @@ const server = http.createServer(async (req, res) => {
     if (req.method === 'POST' && pathname === '/api/favorites/toggle') {
       const body = await readJson(req, res)
       if (!body) return
-      if (!body.songId) { sendJson(res, 400, { error: 'songId required' }); return }
+      if (typeof body.songId !== 'string' || !db.state.songs.some(s => s.id === body.songId)) {
+        sendJson(res, 404, { error: 'Song not found', requestId }); return
+      }
       const result = db.toggleFavorite(userId, body.songId)
       scheduleStateDriveSave()
       broadcastAll({ type: 'favorites_updated', favorites: result.favorites })
@@ -976,11 +1074,11 @@ const server = http.createServer(async (req, res) => {
       if (typeof body.bio === 'string') u.bio = body.bio.trim().slice(0, 100)
       if (['violet', 'rose', 'indigo', 'emerald'].includes(body.avatarStyle)) u.avatarStyle = body.avatarStyle
       if (typeof body.newPassword === 'string' && body.newPassword) {
-        if (!verifyUserPassword(userId, String(body.currentPassword || ''))) {
-          sendJson(res, 403, { error: 'Current password is incorrect.' }); return
+        if (body.newPassword.length < 6 || body.newPassword.length > MAX_PASSWORD_LEN) {
+          sendJson(res, 400, { error: 'Password must be between 6 and 128 characters.', requestId }); return
         }
-        if (body.newPassword.length < 6) {
-          sendJson(res, 400, { error: 'Password must be at least 6 characters.' }); return
+        if (!verifyUserPassword(userId, String(body.currentPassword || ''))) {
+          sendJson(res, 403, { error: 'Current password is incorrect.', requestId }); return
         }
         u.passwordHash = hashPassword(body.newPassword)
         u.passwordChangedAt = Date.now()
@@ -992,30 +1090,40 @@ const server = http.createServer(async (req, res) => {
           await persistUsersToDrive()
           usersSavedToDrive = true
         } catch (err) {
-          console.warn('Could not persist users.json to Google Drive:', err.message)
+          safeLog('warn', 'users_drive_persist_failed', { error: err.message, requestId })
           if (body.newPassword) {
             db.state.users[userId] = prev
-            sendJson(res, 502, { error: 'Password could not be saved to Google Drive. Please try again.' }); return
+            sendJson(res, 502, { error: 'Password could not be saved to Google Drive. Please try again.', requestId }); return
           }
         }
       }
       db.saveSync()
+      // Revoke all existing WebSocket sessions for this user immediately on password rotation
+      if (body.newPassword) {
+        const active = usersSockets.get(userId)
+        if (active) {
+          for (const s of active) {
+            try { s.close(4001, 'Password updated') } catch { /* ignore */ }
+          }
+        }
+        safeLog('info', 'password_rotated', { userId, requestId })
+      }
       broadcastAll({ type: 'users_updated', users: db.publicUsers() })
       const newToken = body.newPassword ? createSessionToken(userId) : undefined
       sendJson(res, 200, { ok: true, users: db.publicUsers(), usersSavedToDrive, ...(newToken ? { token: newToken } : {}) })
       return
     }
 
-    sendJson(res, 404, { error: 'Not found' })
+    sendJson(res, 404, { error: 'Not found', requestId })
     return
   }
 
-  // Serve built frontend static assets in production (dist/)
-  const distDir = path.join(__dirname, '..', 'dist')
+  // Serve built frontend static assets in production (dist/) with strict path-traversal guard
+  const distDir = path.resolve(__dirname, '..', 'dist')
   if (req.method === 'GET' && fs.existsSync(distDir)) {
     const safeRel = pathname === '/' ? 'index.html' : pathname.replace(/^\/+/, '')
-    const candidate = path.join(distDir, path.normalize(safeRel))
-    if (candidate.startsWith(distDir) && fs.existsSync(candidate) && fs.statSync(candidate).isFile()) {
+    const candidate = path.resolve(distDir, safeRel)
+    if ((candidate === distDir || candidate.startsWith(distDir + path.sep)) && fs.existsSync(candidate) && fs.statSync(candidate).isFile()) {
       const ext = path.extname(candidate).toLowerCase()
       const mimeMap = {
         '.html': 'text/html; charset=utf-8',
@@ -1038,14 +1146,23 @@ const server = http.createServer(async (req, res) => {
     }
     const indexHtml = path.join(distDir, 'index.html')
     if (fs.existsSync(indexHtml)) {
-      res.writeHead(200, { 'Content-Type': 'text/html' })
+      res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' })
       fs.createReadStream(indexHtml).pipe(res)
       return
     }
   }
 
-  sendJson(res, 404, { error: 'Not found' })
+  sendJson(res, 404, { error: 'Not found', requestId })
+  } catch (err) {
+    safeLog('error', 'unhandled_http_error', { requestId, method: req.method, url: req.url, error: err?.message || String(err) })
+    if (!res.headersSent) sendJson(res, 500, { error: 'Internal server error', requestId })
+    else res.end()
+  }
 })
+
+server.requestTimeout = 120_000
+server.headersTimeout = 30_000
+server.keepAliveTimeout = 65_000
 
 const wss = new WebSocketServer({
   server,
@@ -1059,6 +1176,7 @@ const wss = new WebSocketServer({
 
 wss.on('connection', ws => {
   let userId = null
+  let msgTimestamps = []
   ws.isAlive = true
   ws.inRoom = false
   const authTimer = setTimeout(() => { if (!userId && ws.readyState === 1) ws.close(4001, 'Auth timeout') }, 15_000)
@@ -1066,6 +1184,13 @@ wss.on('connection', ws => {
   ws.on('pong', () => { ws.isAlive = true })
 
   ws.on('message', raw => {
+    const nowTs = Date.now()
+    msgTimestamps = msgTimestamps.filter(t => t > nowTs - WS_FLOOD_WINDOW_MS)
+    if (msgTimestamps.length >= MAX_WS_MSGS_PER_WINDOW) {
+      safeLog('warn', 'ws_flood_guard', { userId: userId || 'anon' })
+      return
+    }
+    msgTimestamps.push(nowTs)
     let msg
     try { msg = JSON.parse(raw.toString()) } catch { return }
     if (!msg || typeof msg !== 'object') return
@@ -1327,6 +1452,27 @@ const pingInterval = setInterval(() => {
 server.on('close', () => {
   clearInterval(syncInterval)
   clearInterval(pingInterval)
+  clearInterval(gcInterval)
+})
+
+// Periodic garbage collection for rate-limit & lockout maps (prevents unbounded growth)
+const gcInterval = setInterval(() => {
+  const cutoff = Date.now() - AUTH_LOCKOUT_WINDOW_MS
+  for (const map of [authFailIp, authFailAcct, apiRateMap]) {
+    for (const [k, list] of map.entries()) {
+      const kept = list.filter(ts => ts > cutoff)
+      if (kept.length === 0) map.delete(k)
+      else map.set(k, kept)
+    }
+  }
+}, 5 * 60_000)
+gcInterval.unref()
+
+process.on('unhandledRejection', err => {
+  safeLog('error', 'unhandled_rejection', { error: err?.message || String(err) })
+})
+process.on('uncaughtException', err => {
+  safeLog('error', 'uncaught_exception', { error: err?.message || String(err) })
 })
 
 await syncUsersWithDrive().then(r => {

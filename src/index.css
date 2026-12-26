@@ -221,6 +221,30 @@ input[type="range"].tt-slider::-moz-range-thumb {
 .eq-bar:nth-child(2) { animation-delay: 0.2s; animation-duration: 0.68s; }
 .eq-bar:nth-child(3) { animation-delay: 0.4s; animation-duration: 0.92s; }
 
+/* Accessible keyboard focus rings */
+:focus-visible {
+  outline: 2px solid rgba(244, 114, 182, 0.72);
+  outline-offset: 2px;
+}
+
+button:focus:not(:focus-visible),
+a:focus:not(:focus-visible),
+input:focus:not(:focus-visible),
+textarea:focus:not(:focus-visible),
+select:focus:not(:focus-visible) {
+  outline: none;
+}
+
+/* Respect OS reduced-motion preference */
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}
+
 /* Subtle luxury scrollbar */
 ::-webkit-scrollbar { width: 5px; height: 5px; }
 ::-webkit-scrollbar-track { background: transparent; }
