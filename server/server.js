@@ -10,7 +10,17 @@ import { LocalDatabase } from './db.js'
 import { DriveMusicClient, listLocalSampleSongs } from './drive.js'
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url))
-const DB_PATH = process.env.TT_DB_PATH || path.join(__dirname, 'data', 'togethertunes-db.json')
+const LEGACY_DB_PATH = path.join(__dirname, 'data', 'togethertunes-db.json')
+const DEFAULT_DB_PATH = path.join(__dirname, 'data', 'pengivibes-db.json')
+const DB_PATH = process.env.PV_DB_PATH || process.env.TT_DB_PATH || DEFAULT_DB_PATH
+if (!process.env.PV_DB_PATH && !process.env.TT_DB_PATH && !fs.existsSync(DEFAULT_DB_PATH) && fs.existsSync(LEGACY_DB_PATH)) {
+  try {
+    fs.mkdirSync(path.dirname(DEFAULT_DB_PATH), { recursive: true })
+    fs.copyFileSync(LEGACY_DB_PATH, DEFAULT_DB_PATH)
+  } catch (err) {
+    console.warn('Could not migrate legacy DB file:', err.message)
+  }
+}
 const SAMPLE_DIR = path.join(__dirname, 'sample-tracks')
 const PORT = Number(process.env.PORT || 8787)
 const MAX_AUDIO_UPLOAD_BYTES = Number(process.env.MAX_AUDIO_UPLOAD_BYTES || 150 * 1024 * 1024)
@@ -29,7 +39,7 @@ if (!SHYAM_PASSWORD || !PENGUIN_PASSWORD) {
 
 const sessionSecret = crypto
   .createHash('sha256')
-  .update(process.env.SESSION_SECRET || `togethertunes-v1\0${SHYAM_PASSWORD}\0${PENGUIN_PASSWORD}`)
+  .update(process.env.SESSION_SECRET || `pengivibes-v1\0${SHYAM_PASSWORD}\0${PENGUIN_PASSWORD}`)
   .digest()
 
 const extraOrigins = (process.env.ALLOWED_ORIGINS || '').split(',').map(s => s.trim()).filter(Boolean)
@@ -44,6 +54,10 @@ const db = new LocalDatabase(DB_PATH)
 const drive = new DriveMusicClient()
 const envPasswords = { Shyam: SHYAM_PASSWORD, Penguin: PENGUIN_PASSWORD }
 let usersDriveSynced = false
+let stateDriveSynced = false
+let stateDriveSaveTimer = null
+let stateDriveDirty = false
+let lastStateDriveSavedAt = 0
 const usersSockets = new Map() // userId -> Set<WebSocket>
 const authFailIp = new Map()
 const authFailAcct = new Map()
@@ -342,6 +356,86 @@ async function syncUsersWithDrive({ pushIfMissing = true } = {}) {
   return { synced: true, action: 'loaded' }
 }
 
+function serializeStateForDrive() {
+  return {
+    version: 1,
+    updatedAt: Number(db.state.stateUpdatedAt) || Date.now(),
+    playlists: db.state.playlists,
+    favorites: db.state.favorites,
+    messages: db.state.messages.slice(-2000),
+    listeningSessions: db.state.listeningSessions.slice(-500),
+    totalTogetherSec: db.state.totalTogetherSec,
+    recentSongIds: db.state.recentSongIds,
+    playback: {
+      ...db.state.playback,
+      isPlaying: false,
+      positionSec: computePlaybackSnapshot().positionSec,
+      positionUpdatedAt: Date.now(),
+    },
+    songMeta: db.captureSongMeta(),
+    seededOurSongs: Boolean(db.state._seededOurSongs),
+  }
+}
+
+async function persistStateToDrive() {
+  if (!drive.isEnabled()) return { saved: false, reason: 'drive_disabled' }
+  stateDriveDirty = false
+  if (stateDriveSaveTimer) {
+    clearTimeout(stateDriveSaveTimer)
+    stateDriveSaveTimer = null
+  }
+  try {
+    await drive.saveStateFile(serializeStateForDrive())
+    stateDriveSynced = true
+    lastStateDriveSavedAt = Date.now()
+    return { saved: true }
+  } catch (err) {
+    stateDriveDirty = true
+    throw err
+  }
+}
+
+function scheduleStateDriveSave(delayMs = 2000) {
+  if (!drive.isEnabled()) return
+  stateDriveDirty = true
+  if (stateDriveSaveTimer) return
+  stateDriveSaveTimer = setTimeout(() => {
+    stateDriveSaveTimer = null
+    persistStateToDrive().catch(err => {
+      console.warn('Could not persist state.json to Google Drive:', err.message)
+    })
+  }, delayMs)
+}
+
+async function syncStateWithDrive({ pushIfMissing = true } = {}) {
+  if (!drive.isEnabled()) return { synced: false, reason: 'drive_disabled' }
+  if (stateDriveDirty) {
+    await persistStateToDrive()
+    return { synced: true, action: 'flushed' }
+  }
+  const loaded = await drive.loadStateFile()
+  const localUpdatedAt = Number(db.state.stateUpdatedAt) || 0
+
+  if (loaded.exists && loaded.data && typeof loaded.data === 'object') {
+    const remoteUpdatedAt = Number(loaded.data.updatedAt) || 0
+    if (remoteUpdatedAt >= localUpdatedAt) {
+      db.applyDriveState(loaded.data)
+      db.saveSync()
+      stateDriveSynced = true
+      return { synced: true, action: 'loaded' }
+    }
+    if (pushIfMissing) {
+      await persistStateToDrive()
+      return { synced: true, action: 'updated' }
+    }
+  } else if (pushIfMissing) {
+    await persistStateToDrive()
+    return { synced: true, action: 'seeded' }
+  }
+  stateDriveSynced = true
+  return { synced: true, action: 'loaded' }
+}
+
 async function syncLibrary() {
   if (drive.isEnabled()) {
     const driveSongs = await drive.listSongs()
@@ -411,7 +505,9 @@ function advanceTrack(direction, actorId) {
   pb.updatedBy = actorId
   pb.seq += 1
   db.recordSongPlayed(pb.songId)
+  db.markStateChanged()
   db.scheduleSave()
+  scheduleStateDriveSave()
   return pb.songId
 }
 
@@ -451,8 +547,18 @@ const readBody = (req, maxBytes = 64 * 1024) => new Promise((resolve, reject) =>
   req.on('error', reject)
 })
 
+const readJson = async (req, res, maxBytes = 64 * 1024) => {
+  try {
+    const raw = (await readBody(req, maxBytes)).toString('utf8')
+    return JSON.parse(raw || '{}')
+  } catch (err) {
+    sendJson(res, err?.statusCode || 400, { error: err?.statusCode === 413 ? 'Payload too large' : 'Invalid JSON' })
+    return null
+  }
+}
+
 const streamToTempFile = (req, maxBytes) => new Promise((resolve, reject) => {
-  const tempPath = path.join(os.tmpdir(), `tt-upload-${crypto.randomUUID()}.bin`)
+  const tempPath = path.join(os.tmpdir(), `pv-upload-${crypto.randomUUID()}.bin`)
   const out = fs.createWriteStream(tempPath)
   let total = 0
   let failed = false
@@ -524,6 +630,7 @@ const server = http.createServer(async (req, res) => {
       app: 'PengiVibes',
       driveEnabled: drive.isEnabled(),
       usersDriveSynced,
+      stateDriveSynced,
       songsCount: db.state.songs.length,
     })
     return
@@ -531,9 +638,8 @@ const server = http.createServer(async (req, res) => {
 
   if (req.method === 'POST' && pathname === '/api/auth/login') {
     const ip = getClientIp(req)
-    let body
-    try { body = JSON.parse((await readBody(req, 8 * 1024)).toString('utf8') || '{}') }
-    catch { sendJson(res, 400, { error: 'Invalid JSON' }); return }
+    const body = await readJson(req, res, 8 * 1024)
+    if (!body) return
     const userId = resolveUserId(body.username)
     const lockIp = checkLockout(authFailIp, ip, AUTH_MAX_FAILS_IP)
     const lockAcct = userId ? checkLockout(authFailAcct, userId, AUTH_MAX_FAILS_ACCOUNT) : { allowed: true }
@@ -617,17 +723,19 @@ const server = http.createServer(async (req, res) => {
       sendJson(res, 200, buildBootstrap(userId)); return
     }
 
-    if (req.method === 'GET' && pathname === '/api/audio-token/' + decodeURIComponent(pathname.slice('/api/audio-token/'.length)) && pathname.startsWith('/api/audio-token/')) {
+    if (req.method === 'GET' && pathname.startsWith('/api/audio-token/')) {
       const songId = decodeURIComponent(pathname.slice('/api/audio-token/'.length))
+      if (!songId) { sendJson(res, 400, { error: 'songId required' }); return }
       sendJson(res, 200, { songId, streamToken: createStreamToken(userId, songId) }); return
     }
 
     if (req.method === 'POST' && pathname === '/api/drive/sync') {
       try {
         const usersSync = await syncUsersWithDrive().catch(err => ({ synced: false, error: err.message }))
+        const stateSync = await syncStateWithDrive().catch(err => ({ synced: false, error: err.message }))
         const result = await syncLibrary()
         broadcastSongs()
-        sendJson(res, 200, { ok: true, ...result, usersSync, songs: db.state.songs.map(s => decorateSongForUser(s, userId)) })
+        sendJson(res, 200, { ok: true, ...result, usersSync, stateSync, songs: db.state.songs.map(s => decorateSongForUser(s, userId)) })
       } catch (err) {
         sendJson(res, 502, { error: err.message || 'Drive sync failed' })
       }
@@ -652,8 +760,13 @@ const server = http.createServer(async (req, res) => {
           category: parsedUrl.searchParams.get('category') || '',
           uploadedBy: userId,
         })
-        db.state.songs.push({ ...song, playCount: 0, lastPlayedAt: null, accentFrom: '#7c3aed', accentTo: '#ec4899' })
+        if (!db.state.songs.some(s => s.id === song.id)) {
+          db.state.songs.push({ ...song, playCount: 0, lastPlayedAt: null, accentFrom: '#7c3aed', accentTo: '#ec4899' })
+        }
+        db.captureSongMeta()
+        db.markStateChanged()
         db.scheduleSave()
+        scheduleStateDriveSave()
         broadcastSongs()
         sendJson(res, 200, { ok: true, song: decorateSongForUser(song, userId) })
       } catch (err) {
@@ -665,26 +778,32 @@ const server = http.createServer(async (req, res) => {
     }
 
     if (req.method === 'POST' && pathname === '/api/favorites/toggle') {
-      const body = JSON.parse((await readBody(req)).toString('utf8') || '{}')
+      const body = await readJson(req, res)
+      if (!body) return
       if (!body.songId) { sendJson(res, 400, { error: 'songId required' }); return }
       const result = db.toggleFavorite(userId, body.songId)
+      scheduleStateDriveSave()
       broadcastAll({ type: 'favorites_updated', favorites: result.favorites })
       sendJson(res, 200, { ok: true, ...result }); return
     }
 
     if (req.method === 'POST' && pathname === '/api/playlists') {
-      const body = JSON.parse((await readBody(req)).toString('utf8') || '{}')
+      const body = await readJson(req, res)
+      if (!body) return
       if (!body.name?.trim()) { sendJson(res, 400, { error: 'Playlist name required' }); return }
       const playlist = db.createPlaylist({ name: body.name, description: body.description, createdBy: userId })
+      scheduleStateDriveSave()
       broadcastAll({ type: 'playlists_updated', playlists: db.state.playlists })
       sendJson(res, 200, { ok: true, playlist }); return
     }
 
     if (req.method === 'PATCH' && pathname.startsWith('/api/playlists/')) {
       const id = decodeURIComponent(pathname.slice('/api/playlists/'.length))
-      const body = JSON.parse((await readBody(req)).toString('utf8') || '{}')
+      const body = await readJson(req, res)
+      if (!body) return
       const playlist = db.updatePlaylist(id, body)
       if (!playlist) { sendJson(res, 404, { error: 'Playlist not found' }); return }
+      scheduleStateDriveSave()
       broadcastAll({ type: 'playlists_updated', playlists: db.state.playlists })
       sendJson(res, 200, { ok: true, playlist }); return
     }
@@ -694,15 +813,18 @@ const server = http.createServer(async (req, res) => {
       const r = db.deletePlaylist(id)
       if (r.protected) { sendJson(res, 403, { error: 'Our Songs ❤️ is a protected shared playlist.' }); return }
       if (!r.deleted) { sendJson(res, 404, { error: 'Playlist not found' }); return }
+      scheduleStateDriveSave()
       broadcastAll({ type: 'playlists_updated', playlists: db.state.playlists })
       sendJson(res, 200, { ok: true }); return
     }
 
     if (req.method === 'POST' && pathname.match(/^\/api\/playlists\/[^/]+\/songs$/)) {
       const id = decodeURIComponent(pathname.split('/')[3])
-      const body = JSON.parse((await readBody(req)).toString('utf8') || '{}')
+      const body = await readJson(req, res)
+      if (!body) return
       const playlist = db.addSongToPlaylist(id, body.songId)
       if (!playlist) { sendJson(res, 404, { error: 'Playlist or song not found' }); return }
+      scheduleStateDriveSave()
       broadcastAll({ type: 'playlists_updated', playlists: db.state.playlists })
       sendJson(res, 200, { ok: true, playlist }); return
     }
@@ -713,12 +835,14 @@ const server = http.createServer(async (req, res) => {
       const songId = decodeURIComponent(parts[5])
       const playlist = db.removeSongFromPlaylist(plId, songId)
       if (!playlist) { sendJson(res, 404, { error: 'Playlist not found' }); return }
+      scheduleStateDriveSave()
       broadcastAll({ type: 'playlists_updated', playlists: db.state.playlists })
       sendJson(res, 200, { ok: true, playlist }); return
     }
 
     if (req.method === 'POST' && pathname === '/api/profile') {
-      const body = JSON.parse((await readBody(req)).toString('utf8') || '{}')
+      const body = await readJson(req, res)
+      if (!body) return
       const u = db.state.users[userId]
       const prev = { ...u }
       if (typeof body.displayName === 'string' && body.displayName.trim()) {
@@ -768,7 +892,21 @@ const server = http.createServer(async (req, res) => {
     const candidate = path.join(distDir, path.normalize(safeRel))
     if (candidate.startsWith(distDir) && fs.existsSync(candidate) && fs.statSync(candidate).isFile()) {
       const ext = path.extname(candidate).toLowerCase()
-      const mimeMap = { '.html': 'text/html', '.js': 'application/javascript', '.css': 'text/css', '.svg': 'image/svg+xml', '.png': 'image/png', '.json': 'application/json' }
+      const mimeMap = {
+        '.html': 'text/html; charset=utf-8',
+        '.js': 'application/javascript; charset=utf-8',
+        '.css': 'text/css; charset=utf-8',
+        '.svg': 'image/svg+xml',
+        '.png': 'image/png',
+        '.jpg': 'image/jpeg',
+        '.jpeg': 'image/jpeg',
+        '.webp': 'image/webp',
+        '.ico': 'image/x-icon',
+        '.woff2': 'font/woff2',
+        '.json': 'application/json; charset=utf-8',
+        '.webmanifest': 'application/manifest+json; charset=utf-8',
+        '.txt': 'text/plain; charset=utf-8',
+      }
       res.writeHead(200, { 'Content-Type': mimeMap[ext] || 'application/octet-stream' })
       fs.createReadStream(candidate).pipe(res)
       return
@@ -915,7 +1053,9 @@ wss.on('connection', ws => {
 
       pb.updatedBy = userId
       pb.seq += 1
+      db.markStateChanged()
       db.scheduleSave()
+      scheduleStateDriveSave()
       broadcastAll({
         type: 'playback_sync',
         playback: computePlaybackSnapshot(),
@@ -934,6 +1074,7 @@ wss.on('connection', ws => {
       const partner = partnerOf(userId)
       const partnerOnline = Boolean(usersSockets.get(partner)?.size)
       const entry = db.appendMessage({ senderId: userId, recipientId: partner, body: text, delivered: partnerOnline })
+      scheduleStateDriveSave()
       broadcastAll({ type: 'chat_message', message: entry })
       return
     }
@@ -946,6 +1087,7 @@ wss.on('connection', ws => {
     if (msg.type === 'chat_read') {
       const { changedIds, readAt } = db.markMessagesRead(userId, msg.messageIds)
       if (changedIds.length) {
+        scheduleStateDriveSave()
         sendToUser(partnerOf(userId), { type: 'chat_read', by: userId, messageIds: changedIds, readAt })
       }
       return
@@ -955,7 +1097,10 @@ wss.on('connection', ws => {
       const song = db.state.songs.find(s => s.id === msg.songId)
       if (song && msg.durationSec > 1 && (!song.durationSec || Math.abs(song.durationSec - msg.durationSec) > 1)) {
         song.durationSec = Number(msg.durationSec.toFixed(2))
+        db.captureSongMeta()
+        db.markStateChanged()
         db.scheduleSave()
+        scheduleStateDriveSave(5000)
         broadcastAll({ type: 'song_duration', songId: song.id, durationSec: song.durationSec })
       }
       return
@@ -993,6 +1138,9 @@ const syncInterval = setInterval(() => {
   const presence = getPresence()
   if (presence.listeningTogether) {
     db.recordTogetherTick(3, db.state.playback.songId)
+    if (Date.now() - lastStateDriveSavedAt >= 30_000) {
+      scheduleStateDriveSave(5000)
+    }
     broadcastAll({ type: 'presence_updated', presence: getPresence() })
   } else {
     db.closeActiveTogetherSession()
@@ -1018,8 +1166,27 @@ server.on('close', () => {
 await syncUsersWithDrive().then(r => {
   if (r.synced) console.log(`Users synced with Google Drive users.json (${r.action})`)
 }).catch(err => console.warn('Initial users.json sync warning:', err.message))
+await syncStateWithDrive().then(r => {
+  if (r.synced) console.log(`State synced with Google Drive state.json (${r.action})`)
+}).catch(err => console.warn('Initial state.json sync warning:', err.message))
 await syncLibrary().catch(err => console.warn('Initial library sync warning:', err.message))
 
+let shuttingDown = false
+const handleShutdown = async signal => {
+  if (shuttingDown) return
+  shuttingDown = true
+  console.log(`Received ${signal}, flushing state...`)
+  db.closeActiveTogetherSession()
+  db.saveSync()
+  if (drive.isEnabled() && stateDriveDirty) {
+    await persistStateToDrive().catch(err => console.warn('Shutdown state.json flush failed:', err.message))
+  }
+  server.close(() => process.exit(0))
+  setTimeout(() => process.exit(0), 5000).unref()
+}
+process.on('SIGTERM', () => { void handleShutdown('SIGTERM') })
+process.on('SIGINT', () => { void handleShutdown('SIGINT') })
+
 server.listen(PORT, '0.0.0.0', () => {
-  console.log(`PengiVibes server listening on http://0.0.0.0:${PORT} (drive=${drive.isEnabled() ? 'enabled' : 'sample-mode'}, usersDriveSynced=${usersDriveSynced}, songs=${db.state.songs.length})`)
+  console.log(`PengiVibes server listening on http://0.0.0.0:${PORT} (drive=${drive.isEnabled() ? 'enabled' : 'sample-mode'}, usersDriveSynced=${usersDriveSynced}, stateDriveSynced=${stateDriveSynced}, songs=${db.state.songs.length})`)
 })

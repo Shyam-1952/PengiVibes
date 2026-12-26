@@ -16,7 +16,7 @@ export function parseSongMetadata(fileName, appProperties = {}, description = ''
 
   let artist = appProperties.artist || 'Unknown Artist'
   let title = appProperties.title || stem || 'Untitled'
-  let album = appProperties.album || 'TogetherTunes Collection'
+  let album = appProperties.album || 'PengiVibes Collection'
   let category = appProperties.category || 'Our Vibe'
 
   if (!appProperties.title && stem.includes(' - ')) {
@@ -55,6 +55,9 @@ export class DriveMusicClient {
     this.usersFileId = ''
     this.usersFilePromise = null
     this.usersWriteChain = Promise.resolve()
+    this.stateFileId = ''
+    this.stateFilePromise = null
+    this.stateWriteChain = Promise.resolve()
   }
 
   isEnabled() {
@@ -149,9 +152,13 @@ export class DriveMusicClient {
     return this.appFolderPromise
   }
 
-  async ensureUsersFolder() {
+  async ensureDataFolder() {
     if (this.configuredFolderId) return this.configuredFolderId
     return this.ensureAppFolder()
+  }
+
+  async ensureUsersFolder() {
+    return this.ensureDataFolder()
   }
 
   async ensureMusicFolder() {
@@ -257,6 +264,63 @@ export class DriveMusicClient {
     }
     const next = this.usersWriteChain.then(run, run)
     this.usersWriteChain = next.catch(() => {})
+    return next
+  }
+
+  async ensureStateFileId() {
+    if (this.stateFileId) return this.stateFileId
+    if (!this.stateFilePromise) {
+      this.stateFilePromise = (async () => {
+        const parentId = await this.ensureDataFolder()
+        const id = await this.findFile('state.json', parentId)
+        if (id) this.stateFileId = id
+        return id
+      })().finally(() => { this.stateFilePromise = null })
+    }
+    return this.stateFilePromise
+  }
+
+  async loadStateFile() {
+    if (!this.isEnabled()) return { exists: false, fileId: '', data: null }
+    const fileId = await this.ensureStateFileId()
+    if (!fileId) return { exists: false, fileId: '', data: null }
+    const res = await this.driveFetch(`${DRIVE_API}/files/${encodeURIComponent(sanitizeDriveId(fileId))}?alt=media`)
+    if (res.status === 404) {
+      this.stateFileId = ''
+      return { exists: false, fileId: '', data: null }
+    }
+    if (!res.ok) throw new Error(`Drive state.json read failed (${res.status})`)
+    const text = await res.text()
+    try {
+      const data = JSON.parse(text)
+      return { exists: true, fileId, data }
+    } catch {
+      throw new Error('Drive state.json contains invalid JSON')
+    }
+  }
+
+  saveStateFile(payload) {
+    if (!this.isEnabled()) return Promise.resolve('')
+    const run = async () => {
+      let fileId = await this.ensureStateFileId()
+      if (fileId) {
+        const ok = await this.updateJsonFile(fileId, payload)
+        if (ok) return fileId
+        this.stateFileId = ''
+      }
+      const parentId = await this.ensureDataFolder()
+      const existing = await this.findFile('state.json', parentId)
+      if (existing) {
+        this.stateFileId = existing
+        const ok = await this.updateJsonFile(existing, payload)
+        if (ok) return existing
+      }
+      fileId = await this.createJsonFile('state.json', parentId, payload)
+      this.stateFileId = fileId
+      return fileId
+    }
+    const next = this.stateWriteChain.then(run, run)
+    this.stateWriteChain = next.catch(() => {})
     return next
   }
 
@@ -373,7 +437,7 @@ export class DriveMusicClient {
   }
 
   async uploadMultipart({ name, mimeType, parentId, appProperties, body }) {
-    const boundary = `tt-${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`
+    const boundary = `pv-${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`
     const metadata = JSON.stringify({ name, parents: [parentId], appProperties })
     const prefix = Buffer.from(
       `--${boundary}\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n${metadata}\r\n--${boundary}\r\nContent-Type: ${mimeType}\r\n\r\n`,

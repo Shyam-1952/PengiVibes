@@ -1,5 +1,5 @@
 /**
- * One-time helper to generate GOOGLE_DRIVE_REFRESH_TOKEN for TogetherTunes music storage.
+ * One-time helper to generate GOOGLE_DRIVE_REFRESH_TOKEN for PengiVibes music storage.
  * Uses minimal read/write drive.file scope (or drive.readonly if you only want to read an existing folder).
  *
  * Usage:
@@ -50,7 +50,7 @@ const server = http.createServer(async (req, res) => {
 })
 
 server.listen(PORT, '127.0.0.1', () => {
-  console.log('\nOpen this URL to authorize TogetherTunes Google Drive access:\n')
+  console.log('\nOpen this URL to authorize PengiVibes Google Drive access:\n')
   console.log(authUrl.toString())
   console.log(`\nWaiting on ${REDIRECT_URI} ...\n`)
 })

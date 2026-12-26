@@ -5,6 +5,9 @@ export const API_BASE = ((import.meta as unknown as { env?: { VITE_API_URL?: str
 export function wsUrl(): string {
   const configured = (import.meta as unknown as { env?: { VITE_WS_URL?: string } }).env?.VITE_WS_URL
   if (configured) return configured
+  if (API_BASE) {
+    return `${API_BASE.replace(/^http/i, 'ws')}/ws`
+  }
   const proto = window.location.protocol === 'https:' ? 'wss:' : 'ws:'
   return `${proto}//${window.location.host}/ws`
 }

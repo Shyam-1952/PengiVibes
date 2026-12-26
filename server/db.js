@@ -76,6 +76,9 @@ function defaultState() {
     listeningSessions: [],
     totalTogetherSec: 0,
     recentSongIds: [],
+    stateUpdatedAt: 0,
+    _seededOurSongs: false,
+    _songMeta: {},
   }
 }
 
@@ -115,6 +118,9 @@ export class LocalDatabase {
         listeningSessions: Array.isArray(parsed.listeningSessions) ? parsed.listeningSessions : [],
         recentSongIds: Array.isArray(parsed.recentSongIds) ? parsed.recentSongIds : [],
         totalTogetherSec: Number(parsed.totalTogetherSec) || 0,
+        stateUpdatedAt: Number(parsed.stateUpdatedAt) || 0,
+        _seededOurSongs: Boolean(parsed._seededOurSongs),
+        _songMeta: parsed._songMeta && typeof parsed._songMeta === 'object' ? parsed._songMeta : {},
       }
       // Always ensure system playlist "Our Songs ❤️" exists
       if (!this.state.playlists.some(p => p.id === OUR_SONGS_ID)) {
@@ -160,10 +166,75 @@ export class LocalDatabase {
     }
   }
 
+  markStateChanged(ts = Date.now()) {
+    this.state.stateUpdatedAt = Math.max(Number(this.state.stateUpdatedAt) || 0, ts)
+  }
+
+  captureSongMeta() {
+    const meta = { ...(this.state._songMeta || {}) }
+    for (const song of this.state.songs) {
+      meta[song.id] = {
+        durationSec: song.durationSec ?? meta[song.id]?.durationSec ?? null,
+        playCount: song.playCount ?? meta[song.id]?.playCount ?? 0,
+        lastPlayedAt: song.lastPlayedAt ?? meta[song.id]?.lastPlayedAt ?? null,
+        accentFrom: song.accentFrom || meta[song.id]?.accentFrom || null,
+        accentTo: song.accentTo || meta[song.id]?.accentTo || null,
+      }
+    }
+    this.state._songMeta = meta
+    return meta
+  }
+
+  applyDriveState(remote) {
+    if (!remote || typeof remote !== 'object') return false
+    const def = defaultState()
+    if (Array.isArray(remote.playlists) && remote.playlists.length) {
+      this.state.playlists = remote.playlists
+    }
+    if (!this.state.playlists.some(p => p.id === OUR_SONGS_ID)) {
+      this.state.playlists.unshift(def.playlists[0])
+    }
+    if (remote.favorites && typeof remote.favorites === 'object') {
+      this.state.favorites = {
+        Shyam: Array.isArray(remote.favorites.Shyam) ? remote.favorites.Shyam : [],
+        Penguin: Array.isArray(remote.favorites.Penguin) ? remote.favorites.Penguin : [],
+      }
+    }
+    if (Array.isArray(remote.messages)) {
+      this.state.messages = remote.messages.slice(-2000)
+    }
+    if (Array.isArray(remote.listeningSessions)) {
+      this.state.listeningSessions = remote.listeningSessions.slice(-500)
+    }
+    if (Number.isFinite(Number(remote.totalTogetherSec))) {
+      this.state.totalTogetherSec = Math.max(0, Math.round(Number(remote.totalTogetherSec)))
+    }
+    if (Array.isArray(remote.recentSongIds)) {
+      this.state.recentSongIds = remote.recentSongIds.slice(0, 12)
+    }
+    if (remote.playback && typeof remote.playback === 'object') {
+      this.state.playback = {
+        ...def.playback,
+        ...remote.playback,
+        isPlaying: false,
+        positionUpdatedAt: Date.now(),
+      }
+    }
+    if (remote.songMeta && typeof remote.songMeta === 'object') {
+      this.state._songMeta = { ...(this.state._songMeta || {}), ...remote.songMeta }
+    }
+    if (typeof remote.seededOurSongs === 'boolean') {
+      this.state._seededOurSongs = remote.seededOurSongs
+    }
+    this.state.stateUpdatedAt = Math.max(Number(this.state.stateUpdatedAt) || 0, Number(remote.updatedAt) || 0)
+    return true
+  }
+
   upsertSongs(incomingSongs) {
     const existingById = new Map(this.state.songs.map(s => [s.id, s]))
+    const savedMeta = this.state._songMeta || {}
     const next = incomingSongs.map(song => {
-      const prev = existingById.get(song.id)
+      const prev = existingById.get(song.id) || savedMeta[song.id]
       const [accentFrom, accentTo] = paletteForSeed(song.title + song.artist)
       return {
         ...song,
@@ -218,6 +289,8 @@ export class LocalDatabase {
     song.playCount = (song.playCount || 0) + 1
     song.lastPlayedAt = Date.now()
     this.state.recentSongIds = [songId, ...this.state.recentSongIds.filter(id => id !== songId)].slice(0, 12)
+    this.captureSongMeta()
+    this.markStateChanged()
     this.scheduleSave()
   }
 
@@ -231,6 +304,7 @@ export class LocalDatabase {
       added = true
     }
     this.state.favorites[userId] = Array.from(list)
+    this.markStateChanged()
     this.scheduleSave()
     return { added, favorites: this.state.favorites }
   }
@@ -248,6 +322,7 @@ export class LocalDatabase {
       updatedAt: now,
     }
     this.state.playlists.push(pl)
+    this.markStateChanged(now)
     this.scheduleSave()
     return pl
   }
@@ -262,6 +337,7 @@ export class LocalDatabase {
       pl.description = patch.description.trim().slice(0, 160)
     }
     pl.updatedAt = Date.now()
+    this.markStateChanged(pl.updatedAt)
     this.scheduleSave()
     return pl
   }
@@ -270,6 +346,7 @@ export class LocalDatabase {
     const pl = this.state.playlists.find(p => p.id === id)
     if (!pl || pl.isSystem) return { deleted: false, protected: Boolean(pl?.isSystem) }
     this.state.playlists = this.state.playlists.filter(p => p.id !== id)
+    this.markStateChanged()
     this.scheduleSave()
     return { deleted: true }
   }
@@ -281,6 +358,7 @@ export class LocalDatabase {
     if (!pl.songIds.includes(songId)) {
       pl.songIds.push(songId)
       pl.updatedAt = Date.now()
+      this.markStateChanged(pl.updatedAt)
       this.scheduleSave()
     }
     return pl
@@ -291,6 +369,7 @@ export class LocalDatabase {
     if (!pl) return null
     pl.songIds = pl.songIds.filter(id => id !== songId)
     pl.updatedAt = Date.now()
+    this.markStateChanged(pl.updatedAt)
     this.scheduleSave()
     return pl
   }
@@ -310,6 +389,7 @@ export class LocalDatabase {
     if (this.state.messages.length > 2000) {
       this.state.messages = this.state.messages.slice(-2000)
     }
+    this.markStateChanged(now)
     this.scheduleSave()
     return msg
   }
@@ -325,7 +405,10 @@ export class LocalDatabase {
       m.readAt = now
       changedIds.push(m.id)
     }
-    if (changedIds.length) this.scheduleSave()
+    if (changedIds.length) {
+      this.markStateChanged(now)
+      this.scheduleSave()
+    }
     return { changedIds, readAt: now }
   }
 
@@ -337,7 +420,10 @@ export class LocalDatabase {
       m.deliveredAt = now
       changedIds.push(m.id)
     }
-    if (changedIds.length) this.scheduleSave()
+    if (changedIds.length) {
+      this.markStateChanged(now)
+      this.scheduleSave()
+    }
     return { changedIds, deliveredAt: now }
   }
 
@@ -363,6 +449,7 @@ export class LocalDatabase {
         this.state.listeningSessions = this.state.listeningSessions.slice(-500)
       }
     }
+    this.markStateChanged(now)
     this.scheduleSave()
     return this.state.totalTogetherSec
   }
@@ -371,6 +458,7 @@ export class LocalDatabase {
     const last = this.state.listeningSessions[this.state.listeningSessions.length - 1]
     if (last && !last.endedAt) {
       last.endedAt = Date.now()
+      this.markStateChanged(last.endedAt)
       this.scheduleSave()
     }
   }

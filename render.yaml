@@ -1,6 +1,6 @@
 services:
   - type: web
-    name: togethertunes-server
+    name: pengivibes-server
     runtime: node
     rootDir: server
     buildCommand: npm install
@@ -8,6 +8,8 @@ services:
     plan: free
     healthCheckPath: /healthz
     envVars:
+      - key: NODE_ENV
+        value: production
       - key: SHYAM_PASSWORD
         sync: false
       - key: PENGUIN_PASSWORD
@@ -23,4 +25,6 @@ services:
       - key: GOOGLE_DRIVE_REFRESH_TOKEN
         sync: false
       - key: GOOGLE_DRIVE_MUSIC_FOLDER_ID
+        sync: false
+      - key: GOOGLE_DRIVE_APP_FOLDER
         sync: false

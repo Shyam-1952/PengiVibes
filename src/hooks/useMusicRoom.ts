@@ -14,7 +14,7 @@ import type {
   UserProfile,
 } from '../types'
 
-const TOKEN_KEY = 'togethertunes_session_token'
+const TOKEN_KEY = 'pengivibes_session_token'
 
 export type SyncStatus = 'connecting' | 'synced' | 'reconnecting' | 'offline'
 
@@ -479,7 +479,7 @@ export function useMusicRoom() {
       setLoading(false)
       return null
     } catch {
-      return 'Could not reach the TogetherTunes server.'
+      return 'Could not reach the PengiVibes server.'
     }
   }
 

@@ -1,4 +1,4 @@
--- TogetherTunes PostgreSQL / Supabase Schema
+-- PengiVibes PostgreSQL / Supabase Schema
 -- Strictly restricted to exactly two users: Shyam and Penguin.
 
 create extension if not exists "pgcrypto";
@@ -125,9 +125,9 @@ on conflict (id) do nothing;
 -- Row Level Security (RLS): strictly allow ONLY Shyam and Penguin
 -- (Assumes Supabase Auth JWT claim app_metadata.pengi_user or matching email)
 -- ============================================================================
-create or replace function public.is_togethertunes_member()
+create or replace function public.is_pengivibes_member()
 returns boolean language sql stable as $$
-  select coalesce(auth.jwt() -> 'app_metadata' ->> 'tt_user', '') in ('Shyam', 'Penguin');
+  select coalesce(auth.jwt() -> 'app_metadata' ->> 'pv_user', '') in ('Shyam', 'Penguin');
 $$;
 
 alter table public.users enable row level security;
@@ -139,18 +139,18 @@ alter table public.chat_messages enable row level security;
 alter table public.favorites enable row level security;
 alter table public.listening_sessions enable row level security;
 
-create policy "tt_users_read" on public.users for select using (public.is_togethertunes_member());
-create policy "tt_users_update_self" on public.users for update using (
-  public.is_togethertunes_member() and id = (auth.jwt() -> 'app_metadata' ->> 'tt_user')
+create policy "pv_users_read" on public.users for select using (public.is_pengivibes_member());
+create policy "pv_users_update_self" on public.users for update using (
+  public.is_pengivibes_member() and id = (auth.jwt() -> 'app_metadata' ->> 'pv_user')
 );
-create policy "tt_songs_all" on public.songs for all using (public.is_togethertunes_member()) with check (public.is_togethertunes_member());
-create policy "tt_playlists_all" on public.playlists for all using (public.is_togethertunes_member()) with check (public.is_togethertunes_member());
-create policy "tt_playlist_songs_all" on public.playlist_songs for all using (public.is_togethertunes_member()) with check (public.is_togethertunes_member());
-create policy "tt_playback_all" on public.playback_state for all using (public.is_togethertunes_member()) with check (public.is_togethertunes_member());
-create policy "tt_chat_select" on public.chat_messages for select using (public.is_togethertunes_member());
-create policy "tt_chat_insert" on public.chat_messages for insert with check (
-  public.is_togethertunes_member() and sender_id = (auth.jwt() -> 'app_metadata' ->> 'tt_user')
+create policy "pv_songs_all" on public.songs for all using (public.is_pengivibes_member()) with check (public.is_pengivibes_member());
+create policy "pv_playlists_all" on public.playlists for all using (public.is_pengivibes_member()) with check (public.is_pengivibes_member());
+create policy "pv_playlist_songs_all" on public.playlist_songs for all using (public.is_pengivibes_member()) with check (public.is_pengivibes_member());
+create policy "pv_playback_all" on public.playback_state for all using (public.is_pengivibes_member()) with check (public.is_pengivibes_member());
+create policy "pv_chat_select" on public.chat_messages for select using (public.is_pengivibes_member());
+create policy "pv_chat_insert" on public.chat_messages for insert with check (
+  public.is_pengivibes_member() and sender_id = (auth.jwt() -> 'app_metadata' ->> 'pv_user')
 );
-create policy "tt_chat_update_read" on public.chat_messages for update using (public.is_togethertunes_member());
-create policy "tt_favorites_all" on public.favorites for all using (public.is_togethertunes_member()) with check (public.is_togethertunes_member());
-create policy "tt_sessions_all" on public.listening_sessions for all using (public.is_togethertunes_member()) with check (public.is_togethertunes_member());
+create policy "pv_chat_update_read" on public.chat_messages for update using (public.is_pengivibes_member());
+create policy "pv_favorites_all" on public.favorites for all using (public.is_pengivibes_member()) with check (public.is_pengivibes_member());
+create policy "pv_sessions_all" on public.listening_sessions for all using (public.is_pengivibes_member()) with check (public.is_pengivibes_member());
